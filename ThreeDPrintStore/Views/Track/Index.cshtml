@@ -4,44 +4,276 @@
     ViewData["Title"] = "Track your order";
     var order = Model.Order;
 }
-<h1>Track your order</h1>
-<form asp-action="Index" method="post" class="mb-4">
-    <div class="mb-3">
-        <label class="form-label">Order number</label>
-        <input class="form-control" name="orderId" type="number" min="1" required />
-    </div>
-    <div class="mb-3">
-        <label class="form-label">Email used at checkout</label>
-        <input class="form-control" name="email" type="email" maxlength="255" required />
-    </div>
-    <button class="btn btn-primary" type="submit">Look up order</button>
-</form>
+<div class="container py-4">
+    <h1 class="mb-4">Track Your Order</h1>
+    
+    <div class="row">
+        <div class="col-lg-6 mb-4">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Order Lookup</h5>
+                    <form asp-action="Index" method="post">
+                        <div class="mb-3">
+                            <label class="form-label">Order Number</label>
+                            <input class="form-control" name="orderId" type="number" min="1" required placeholder="Enter order number" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Email Address</label>
+                            <input class="form-control" name="email" type="email" maxlength="255" required placeholder="Email used at checkout" />
+                        </div>
+                        <button class="btn btn-primary w-100" type="submit">Look Up Order</button>
+                    </form>
+                </div>
+            </div>
+        </div>
 
-@if (Model.Searched && order == null)
-{
-    <p class="text-danger">We couldn't find a paid order matching those details.</p>
-}
-@if (order != null)
-{
-    var url = Carriers.TrackingUrl(order.ShippingCarrier, order.TrackingNumber);
-    <section class="card p-3">
-        <h2 class="h5">Order #@order.Id — @order.Status</h2>
-        <p>Placed @order.CreatedAtUtc.ToString("yyyy-MM-dd") · Total $@((order.TotalCents / 100m).ToString("F2"))</p>
-        <ul>
-            @foreach (var item in order.Items)
-            {
-                <li>@item.Quantity × @item.Name</li>
-            }
-        </ul>
-        @if (order.ShippedAtUtc != null)
+        @if (Model.Searched && order == null)
         {
-            <p>Shipped @order.ShippedAtUtc.Value.ToString("yyyy-MM-dd") via @(order.ShippingCarrier ?? "carrier").
-                Tracking:
-                @if (url != null) { <a href="@url" target="_blank" rel="noopener noreferrer">@order.TrackingNumber</a> }
-                else { @order.TrackingNumber }
-            </p>
+            <div class="col-lg-6 mb-4">
+                <div class="alert alert-warning alert-dismissible fade show" role="alert">
+                    <strong>Order Not Found</strong>
+                    <p class="mb-0">We couldn't find an order matching those details. Please check your order number and email address.</p>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            </div>
         }
-        @if (order.DeliveredAtUtc != null) { <p>Delivered @order.DeliveredAtUtc.Value.ToString("yyyy-MM-dd").</p> }
-        @if (order.Status == OrderStatus.Cancelled) { <p>This order was cancelled and refunded.</p> }
-    </section>
-}
+    </div>
+
+    @if (order != null)
+    {
+        var url = ThreeDPrintStore.Models.Carriers.TrackingUrl(order.ShippingCarrier, order.TrackingNumber);
+        
+        <div class="row">
+            <div class="col-lg-8">
+                <!-- Order Summary Card -->
+                <div class="card mb-4">
+                    <div class="card-header bg-light">
+                        <h5 class="mb-0">Order #@order.Id</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row mb-3">
+                            <div class="col-md-6">
+                                <p class="mb-1"><strong>Order Date:</strong></p>
+                                <p class="text-muted">@order.CreatedAtUtc.ToString("MMMM dd, yyyy")</p>
+                            </div>
+                            <div class="col-md-6">
+                                <p class="mb-1"><strong>Total Amount:</strong></p>
+                                <p class="text-muted">$@((order.TotalCents / 100m).ToString("F2"))</p>
+                            </div>
+                        </div>
+                        
+                        <hr class="my-3" />
+                        
+                        <p class="mb-2"><strong>Items:</strong></p>
+                        <ul class="list-unstyled mb-0">
+                            @foreach (var item in order.Items)
+                            {
+                                <li class="mb-2">
+                                    <span class="badge bg-secondary">@item.Quantity</span>
+                                    <span>@item.Name</span>
+                                    <span class="text-muted">($@((item.UnitPriceCents / 100m).ToString("F2")) each)</span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Order Status Timeline -->
+                <div class="card mb-4">
+                    <div class="card-header bg-light">
+                        <h5 class="mb-0">Order Status</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="timeline">
+                            <!-- Status Badge -->
+                            <div class="mb-4">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h6 class="mb-0">Current Status:</h6>
+                                    <span class="badge bg-primary fs-6">@order.Status</span>
+                                </div>
+                            </div>
+
+                            <!-- Timeline Events -->
+                            <div class="timeline-item mb-4">
+                                <div class="timeline-marker bg-success"></div>
+                                <div class="timeline-content">
+                                    <p class="mb-1"><strong>Order Placed</strong></p>
+                                    <p class="text-muted small mb-0">@order.CreatedAtUtc.ToString("MMMM dd, yyyy 'at' h:mm tt")</p>
+                                </div>
+                            </div>
+
+                            @if (order.Status == OrderStatus.Paid || order.Status == OrderStatus.Processing || order.Status == OrderStatus.Shipped || order.Status == OrderStatus.Completed)
+                            {
+                                <div class="timeline-item mb-4">
+                                    <div class="timeline-marker bg-success"></div>
+                                    <div class="timeline-content">
+                                        <p class="mb-1"><strong>Payment Received</strong></p>
+                                        <p class="text-muted small mb-0">Order paid and confirmed</p>
+                                    </div>
+                                </div>
+                            }
+
+                            @if (order.Status == OrderStatus.Processing || order.Status == OrderStatus.Shipped || order.Status == OrderStatus.Completed)
+                            {
+                                <div class="timeline-item mb-4">
+                                    <div class="timeline-marker bg-success"></div>
+                                    <div class="timeline-content">
+                                        <p class="mb-1"><strong>Processing</strong></p>
+                                        <p class="text-muted small mb-0">Your order is being prepared for shipment</p>
+                                    </div>
+                                </div>
+                            }
+
+                            @if (order.Status == OrderStatus.Shipped || order.Status == OrderStatus.Completed)
+                            {
+                                <div class="timeline-item mb-4">
+                                    <div class="timeline-marker bg-success"></div>
+                                    <div class="timeline-content">
+                                        <p class="mb-1"><strong>Shipped</strong></p>
+                                        <p class="text-muted small mb-0">@(order.ShippedAtUtc?.ToString("MMMM dd, yyyy") ?? "In transit")</p>
+                                    </div>
+                                </div>
+                            }
+
+                            @if (order.Status == OrderStatus.Completed)
+                            {
+                                <div class="timeline-item">
+                                    <div class="timeline-marker bg-success"></div>
+                                    <div class="timeline-content">
+                                        <p class="mb-1"><strong>Delivered</strong></p>
+                                        <p class="text-muted small mb-0">@(order.DeliveredAtUtc?.ToString("MMMM dd, yyyy") ?? "Delivery confirmed")</p>
+                                    </div>
+                                </div>
+                            }
+
+                            @if (order.Status == OrderStatus.Cancelled || order.Status == OrderStatus.Refunded)
+                            {
+                                <div class="timeline-item">
+                                    <div class="timeline-marker bg-danger"></div>
+                                    <div class="timeline-content">
+                                        <p class="mb-1"><strong>@(order.Status == OrderStatus.Refunded ? "Refunded" : "Cancelled")</strong></p>
+                                        <p class="text-muted small mb-0">@(order.CancelledAtUtc?.ToString("MMMM dd, yyyy") ?? "Order cancelled")</p>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tracking Information Sidebar -->
+            <div class="col-lg-4">
+                @if (order.Status == OrderStatus.Shipped || order.Status == OrderStatus.Completed)
+                {
+                    <div class="card mb-4 border-info">
+                        <div class="card-header bg-info bg-opacity-10 border-info">
+                            <h5 class="mb-0 text-info">📦 Tracking Information</h5>
+                        </div>
+                        <div class="card-body">
+                            @if (!string.IsNullOrEmpty(order.ShippingCarrier))
+                            {
+                                <p class="mb-2">
+                                    <strong>Carrier:</strong><br/>
+                                    <span class="badge bg-secondary">@order.ShippingCarrier</span>
+                                </p>
+                            }
+                            
+                            @if (!string.IsNullOrEmpty(order.TrackingNumber))
+                            {
+                                <p class="mb-3">
+                                    <strong>Tracking Number:</strong><br/>
+                                    @if (url != null)
+                                    {
+                                        <a href="@url" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary">
+                                            @order.TrackingNumber
+                                            <i class="fas fa-external-link-alt ms-1"></i>
+                                        </a>
+                                        <small class="d-block text-muted mt-1">Click to track on @order.ShippingCarrier's website</small>
+                                    }
+                                    else
+                                    {
+                                        <code>@order.TrackingNumber</code>
+                                    }
+                                </p>
+                            }
+                        </div>
+                    </div>
+                }
+
+                <!-- Order Status Info -->
+                <div class="card">
+                    <div class="card-header bg-light">
+                        <h5 class="mb-0">Status Information</h5>
+                    </div>
+                    <div class="card-body">
+                        <p class="mb-3">
+                            <strong>Status:</strong><br/>
+                            <span class="badge bg-primary fs-6">@order.Status</span>
+                        </p>
+
+                        @switch (order.Status)
+                        {
+                            case OrderStatus.PendingPayment:
+                                <p class="text-muted small mb-0">Waiting for payment confirmation. Please complete checkout to proceed.</p>
+                                break;
+                            case OrderStatus.Paid:
+                                <p class="text-muted small mb-0">Payment received. Your order will be prepared for shipment shortly.</p>
+                                break;
+                            case OrderStatus.Processing:
+                                <p class="text-muted small mb-0">Your order is being prepared and will ship soon.</p>
+                                break;
+                            case OrderStatus.Shipped:
+                                <p class="text-muted small mb-0">Your order is on its way! Use the tracking number above for more details.</p>
+                                break;
+                            case OrderStatus.Completed:
+                                <p class="text-muted small mb-0">Your order has been delivered. Thank you for your purchase!</p>
+                                break;
+                            case OrderStatus.Cancelled:
+                                <p class="text-danger small mb-0">This order has been cancelled. If you have questions, please contact us.</p>
+                                break;
+                            case OrderStatus.Refunded:
+                                <p class="text-danger small mb-0">This order has been refunded. The funds should appear in your account within 5-10 business days.</p>
+                                break;
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .timeline {
+        position: relative;
+        padding-left: 0;
+    }
+    
+    .timeline-item {
+        display: flex;
+        margin-bottom: 1.5rem;
+        position: relative;
+    }
+    
+    .timeline-marker {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        margin-right: 1rem;
+        margin-top: 2px;
+        flex-shrink: 0;
+    }
+    
+    .timeline-content {
+        flex: 1;
+    }
+    
+    .timeline-item:not(:last-child)::before {
+        content: '';
+        position: absolute;
+        left: 9px;
+        top: 30px;
+        bottom: -20px;
+        width: 2px;
+        background-color: #dee2e6;
+    }
+</style>

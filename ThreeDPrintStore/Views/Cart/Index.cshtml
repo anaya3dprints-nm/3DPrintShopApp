@@ -22,12 +22,12 @@
             <tr>
                 <td>@item.Name</td>
                 <td>
-                    <form asp-action="Update" method="post">
+                    <form asp-controller="Cart" asp-action="Update" method="post">
                         <input type="hidden" name="productId" value="@item.ProductId" />
                         <label>Quantity <input type="number" name="quantity" value="@item.Quantity" min="0" max="@ProductCatalog.Find(item.ProductId)!.MaxQuantity" /></label>
                         <button type="submit">Update</button>
                     </form>
-                    <form asp-action="Update" method="post">
+                    <form asp-controller="Cart" asp-action="Update" method="post">
                         <input type="hidden" name="productId" value="@item.ProductId" />
                         <input type="hidden" name="quantity" value="0" />
                         <button type="submit">Remove</button>

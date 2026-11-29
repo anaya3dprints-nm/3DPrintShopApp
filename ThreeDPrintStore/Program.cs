@@ -90,6 +90,8 @@ builder.Services.AddDbContext<ThreeDPrintStore.Data.ApplicationDbContext>(option
 
 builder.Services.AddScoped<IEmailService, MailKitEmailService>();
 builder.Services.AddScoped<IQuoteService, ThreeDPrintStore.Services.QuoteService>();
+builder.Services.AddScoped<IInventoryService, InventoryService>();
+builder.Services.AddScoped<StripeWebhookService>();
 builder.Services.AddHostedService<ThreeDPrintStore.Services.OrderNotificationWorker>();
 
 // 4. Configure Session memory for the Shopping Basket
@@ -109,6 +111,8 @@ if (builder.Configuration.GetValue<bool>("Store:ApplyMigrationsOnStartup"))
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<ThreeDPrintStore.Data.ApplicationDbContext>();
     await db.Database.MigrateAsync();
+    var inventoryService = scope.ServiceProvider.GetRequiredService<IInventoryService>();
+    await inventoryService.EnsureAllProductsInitializedAsync();
 }
 
 

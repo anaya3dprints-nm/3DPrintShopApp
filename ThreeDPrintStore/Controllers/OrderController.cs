@@ -21,38 +21,84 @@ public class OrderController : Controller
         .Include(o => o.Notifications).OrderByDescending(o => o.CreatedAtUtc).ToListAsync());
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Update(int id, OrderStatus status, string? trackingNumber, string? carrier)
+    public async Task<IActionResult> UpdateStatus(int id, OrderStatus newStatus, string? trackingNumber, string? carrier)
     {
-        if (status != OrderStatus.InProduction && status != OrderStatus.Shipped) return BadRequest();
+        var order = await _db.Orders.FirstOrDefaultAsync(o => o.Id == id);
+        if (order == null) return NotFound();
+
+        // Validate tracking info for Shipped status
         trackingNumber = trackingNumber?.Trim();
-        if (status == OrderStatus.Shipped && (carrier == null || !Carriers.All.Contains(carrier))) return BadRequest("A valid carrier is required.");
-        if (status == OrderStatus.Shipped && (string.IsNullOrEmpty(trackingNumber) || trackingNumber.Length > 255))
-            return BadRequest("A tracking number of at most 255 characters is required.");
+        if (newStatus == OrderStatus.Shipped)
+        {
+            if (carrier == null || !Carriers.All.Contains(carrier))
+                return BadRequest("A valid carrier is required for shipped orders.");
+            if (string.IsNullOrEmpty(trackingNumber) || trackingNumber.Length > 255)
+                return BadRequest("A tracking number of at most 255 characters is required.");
+        }
+
+        // Validate status transition
+        if (!IsValidTransition(order.Status, newStatus))
+            return BadRequest($"Cannot transition from {order.Status} to {newStatus}.");
+
         await using var transaction = await _db.Database.BeginTransactionAsync();
-        var expected = status == OrderStatus.InProduction ? OrderStatus.Paid : OrderStatus.InProduction;
-        var changed = await _db.Orders.Where(o => o.Id == id && o.Status == expected)
-            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, status)
-                .SetProperty(o => o.TrackingNumber, status == OrderStatus.Shipped ? trackingNumber : null)
-                .SetProperty(o => o.ShippingCarrier, status == OrderStatus.Shipped ? carrier : null)
-                .SetProperty(o => o.ShippedAtUtc, status == OrderStatus.Shipped ? DateTime.UtcNow : (DateTime?)null));
-        if (changed == 0) return BadRequest("Invalid order transition.");
-        await MirrorRequestStatus(id, status == OrderStatus.Shipped ? QuoteStatus.Shipped : QuoteStatus.InProduction);
-        _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = status == OrderStatus.Shipped ? "Shipment" : "Production" });
+
+        // Update order status and timestamp
+        order.Status = newStatus;
+        order.UpdatedAtUtc = DateTime.UtcNow;
+
+        // Handle status-specific updates
+        if (newStatus == OrderStatus.Shipped)
+        {
+            order.TrackingNumber = trackingNumber;
+            order.ShippingCarrier = carrier;
+            order.ShippedAtUtc = DateTime.UtcNow;
+            _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "Shipment" });
+        }
+        else if (newStatus == OrderStatus.Completed)
+        {
+            order.DeliveredAtUtc = DateTime.UtcNow;
+        }
+        else if (newStatus == OrderStatus.Cancelled || newStatus == OrderStatus.Refunded)
+        {
+            order.CancelledAtUtc = DateTime.UtcNow;
+            if (newStatus == OrderStatus.Refunded)
+                order.RefundedAtUtc = DateTime.UtcNow;
+        }
+
+        // Mirror status to PrintRequest if applicable
+        if (order.PrintRequestId.HasValue)
+        {
+            QuoteStatus? quoteStatus = newStatus switch
+            {
+                OrderStatus.Processing => QuoteStatus.InProduction,
+                OrderStatus.Shipped => QuoteStatus.Shipped,
+                OrderStatus.Cancelled => QuoteStatus.Cancelled,
+                OrderStatus.Refunded => QuoteStatus.Cancelled,
+                _ => null
+            };
+            if (quoteStatus.HasValue)
+                await MirrorRequestStatus(id, quoteStatus.Value);
+        }
+
+        _db.Orders.Update(order);
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
         return RedirectToAction(nameof(Index));
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Update(int id, OrderStatus status, string? trackingNumber, string? carrier)
+    {
+        // Legacy action for backward compatibility
+        if (status != OrderStatus.Processing && status != OrderStatus.Shipped) return BadRequest();
+        return await UpdateStatus(id, status, trackingNumber, carrier);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Deliver(int id)
     {
-        await using var transaction = await _db.Database.BeginTransactionAsync();
-        var changed = await _db.Orders.Where(o => o.Id == id && o.Status == OrderStatus.Shipped)
-            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.Delivered)
-                .SetProperty(o => o.DeliveredAtUtc, DateTime.UtcNow));
-        if (changed == 0) return BadRequest("Invalid order transition.");
-        await transaction.CommitAsync();
-        return RedirectToAction(nameof(Index));
+        // Legacy action - redirect to new UpdateStatus
+        return await UpdateStatus(id, OrderStatus.Completed, null, null);
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -60,25 +106,32 @@ public class OrderController : Controller
     {
         var order = await _db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id);
         if (order == null) return NotFound();
-        if (order.Status != OrderStatus.Paid && order.Status != OrderStatus.InProduction)
-            return BadRequest("Only paid orders that have not shipped can be cancelled.");
-        if (string.IsNullOrEmpty(order.StripePaymentIntentId)) return BadRequest("Order has no payment to refund.");
-        string refundId;
-        try
+
+        // Check if order can be cancelled
+        var canBeCancelled = order.Status is OrderStatus.PendingPayment or OrderStatus.Paid or OrderStatus.Processing;
+        if (!canBeCancelled)
+            return BadRequest("Only pending, paid, or processing orders can be cancelled.");
+
+        // Handle refund if payment exists
+        if (!string.IsNullOrEmpty(order.StripePaymentIntentId))
         {
-            var refund = await CreateRefundAsync(order);
-            if (refund.Status is "failed" or "canceled") return StatusCode(502, "Refund failed; order not cancelled.");
-            refundId = refund.Id;
+            try
+            {
+                var refund = await CreateRefundAsync(order);
+                if (refund.Status is "failed" or "canceled")
+                    return StatusCode(502, "Refund failed; order not cancelled.");
+            }
+            catch (StripeException)
+            {
+                return StatusCode(502, "Refund failed; order not cancelled.");
+            }
         }
-        catch (StripeException)
-        {
-            return StatusCode(502, "Refund failed; order not cancelled.");
-        }
+
         await using var transaction = await _db.Database.BeginTransactionAsync();
-        var changed = await _db.Orders.Where(o => o.Id == id && (o.Status == OrderStatus.Paid || o.Status == OrderStatus.InProduction))
+        var changed = await _db.Orders.Where(o => o.Id == id)
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.Cancelled)
                 .SetProperty(o => o.CancelledAtUtc, DateTime.UtcNow)
-                .SetProperty(o => o.StripeRefundId, refundId));
+                .SetProperty(o => o.UpdatedAtUtc, DateTime.UtcNow));
         if (changed == 1)
         {
             await MirrorRequestStatus(id, QuoteStatus.Cancelled);
@@ -87,6 +140,33 @@ public class OrderController : Controller
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
         return RedirectToAction(nameof(Index));
+    }
+
+    private static bool IsValidTransition(OrderStatus current, OrderStatus next)
+    {
+        return (current, next) switch
+        {
+            // From PendingPayment
+            (OrderStatus.PendingPayment, OrderStatus.Paid) => true,
+            (OrderStatus.PendingPayment, OrderStatus.Cancelled) => true,
+
+            // From Paid
+            (OrderStatus.Paid, OrderStatus.Processing) => true,
+            (OrderStatus.Paid, OrderStatus.Cancelled) => true,
+
+            // From Processing
+            (OrderStatus.Processing, OrderStatus.Shipped) => true,
+            (OrderStatus.Processing, OrderStatus.Cancelled) => true,
+
+            // From Shipped
+            (OrderStatus.Shipped, OrderStatus.Completed) => true,
+
+            // Any status can be refunded
+            (_, OrderStatus.Refunded) when current != OrderStatus.Refunded => true,
+
+            // No other transitions allowed
+            _ => false
+        };
     }
 
     private Task MirrorRequestStatus(int orderId, QuoteStatus status) =>
@@ -102,7 +182,7 @@ public class OrderController : Controller
     public async Task<IActionResult> ExportShipments()
     {
         var orders = await _db.Orders.AsNoTracking().Include(o => o.Items)
-            .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.InProduction)
+            .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.Processing)
             .OrderBy(o => o.Id).ToListAsync();
         var sb = new StringBuilder("OrderID,Name,Address1,Address2,City,State,Zip,Country,Email,Items\r\n");
         foreach (var o in orders)

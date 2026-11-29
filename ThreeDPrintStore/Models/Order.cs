@@ -2,12 +2,22 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ThreeDPrintStore.Models;
 
-public enum OrderStatus { PendingPayment, Paid, InProduction, Shipped, Delivered, Cancelled }
+public enum OrderStatus
+{
+    PendingPayment,
+    Paid,
+    Processing,
+    Shipped,
+    Completed,
+    Cancelled,
+    Refunded
+}
 
 public class Order
 {
     public int Id { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
     public OrderStatus Status { get; set; }
     public long SubtotalCents { get; set; }
     public long ShippingCents { get; set; }
@@ -33,6 +43,7 @@ public class Order
     public DateTime? ShippedAtUtc { get; set; }
     public DateTime? DeliveredAtUtc { get; set; }
     public DateTime? CancelledAtUtc { get; set; }
+    public DateTime? RefundedAtUtc { get; set; }
     [MaxLength(255)] public string? StripeRefundId { get; set; }
     public List<OrderItem> Items { get; set; } = new();
     public List<OrderNotification> Notifications { get; set; } = new();

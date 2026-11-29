@@ -1,0 +1,256 @@
+@model Order
+@{
+    ViewData["Title"] = "Order Details - Admin";
+}
+
+<div class="container py-4">
+    <div class="row mb-4">
+        <div class="col">
+            <h1>Order #@Model.Id</h1>
+            <p class="text-muted">
+                Created: @Model.CreatedAtUtc.ToString("g")<br/>
+                Updated: @Model.UpdatedAtUtc.ToString("g")
+            </p>
+        </div>
+        <div class="col-auto">
+            <a asp-action="AdminIndex" class="btn btn-secondary">Back to Orders</a>
+        </div>
+    </div>
+
+    <div class="row">
+        <!-- Order Summary -->
+        <div class="col-lg-8">
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5 class="mb-0">Order Summary</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <p><strong>Customer Email:</strong><br/>@Model.CustomerEmail</p>
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>Total:</strong><br/>$@((Model.TotalCents / 100m).ToString("F2")) @Model.Currency.ToUpperInvariant()</p>
+                        </div>
+                    </div>
+                    
+                    <hr/>
+                    
+                    <p><strong>Shipping Address:</strong></p>
+                    <p class="mb-0">
+                        @Model.ShippingName<br/>
+                        @Model.ShippingAddress
+                    </p>
+                </div>
+            </div>
+
+            <!-- Order Items -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5 class="mb-0">Items</h5>
+                </div>
+                <div class="card-body">
+                    <ul class="list-unstyled">
+                        @foreach (var item in Model.Items)
+                        {
+                            <li class="mb-2">
+                                <strong>@item.Name</strong>
+                                <span class="badge bg-secondary">@item.Quantity</span>
+                                <span class="text-muted">$@((item.UnitPriceCents / 100m).ToString("F2")) each</span>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Notifications -->
+            @if (Model.Notifications.Any())
+            {
+                <div class="card">
+                    <div class="card-header">
+                        <h5 class="mb-0">Notifications</h5>
+                    </div>
+                    <div class="card-body">
+                        @foreach (var notification in Model.Notifications)
+                        {
+                            <div class="mb-3 pb-3 border-bottom">
+                                <div class="d-flex justify-content-between align-items-start">
+                                    <div>
+                                        <p class="mb-1"><strong>@notification.Kind</strong></p>
+                                        <p class="text-muted small mb-0">
+                                            Status: @(notification.SentAtUtc == null ? "Pending" : "Sent")<br/>
+                                            Attempts: @notification.Attempts
+                                        </p>
+                                        @if (notification.LastError != null)
+                                        {
+                                            <p class="text-danger small mb-0">Error: @notification.LastError</p>
+                                        }
+                                    </div>
+                                    @if (notification.SentAtUtc == null)
+                                    {
+                                        <form asp-action="RetryNotification" method="post" class="d-inline">
+                                            <input type="hidden" name="id" value="@notification.Id" />
+                                            <button class="btn btn-sm btn-warning" type="submit">Retry</button>
+                                        </form>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        <!-- Status Management -->
+        <div class="col-lg-4">
+            <div class="card mb-4 border-primary">
+                <div class="card-header bg-primary text-white">
+                    <h5 class="mb-0">Order Status</h5>
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label"><strong>Current Status</strong></label>
+                        <div class="alert alert-info mb-0">
+                            @Model.Status
+                        </div>
+                    </div>
+
+                    <form asp-action="UpdateStatus" method="post">
+                        <input type="hidden" name="id" value="@Model.Id" />
+                        
+                        <div class="mb-3">
+                            <label class="form-label"><strong>Update Status</strong></label>
+                            <select name="newStatus" class="form-select" required>
+                                <option value="">-- Select New Status --</option>
+                                @if (Model.Status == OrderStatus.PendingPayment)
+                                {
+                                    <option value="Paid">Mark as Paid</option>
+                                    <option value="Cancelled">Cancel Order</option>
+                                }
+                                @if (Model.Status == OrderStatus.Paid)
+                                {
+                                    <option value="Processing">Start Processing</option>
+                                    <option value="Cancelled">Cancel Order</option>
+                                }
+                                @if (Model.Status == OrderStatus.Processing)
+                                {
+                                    <option value="Shipped">Mark as Shipped</option>
+                                    <option value="Cancelled">Cancel Order</option>
+                                }
+                                @if (Model.Status == OrderStatus.Shipped)
+                                {
+                                    <option value="Completed">Mark as Completed</option>
+                                }
+                                @if (Model.Status == OrderStatus.Completed || Model.Status == OrderStatus.Cancelled)
+                                {
+                                    <option value="Refunded">Mark as Refunded</option>
+                                }
+                            </select>
+                        </div>
+
+                        @if (Model.Status == OrderStatus.Processing || Model.Status == OrderStatus.Shipped)
+                        {
+                            <div class="mb-3">
+                                <label class="form-label"><strong>Carrier</strong></label>
+                                <select name="carrier" class="form-select">
+                                    @{
+                                        var allCarriers = ThreeDPrintStore.Models.Carriers.All;
+                                        <option value="">-- Select Carrier --</option>
+                                        foreach (var carrier in allCarriers)
+                                        {
+                                            if (Model.ShippingCarrier == carrier)
+                                            {
+                                                <option value="@carrier" selected>@carrier</option>
+                                            }
+                                            else
+                                            {
+                                                <option value="@carrier">@carrier</option>
+                                            }
+                                        }
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label"><strong>Tracking Number</strong></label>
+                                <input name="trackingNumber" class="form-control" maxlength="255" value="@(Model.TrackingNumber ?? "")" />
+                            </div>
+                        }
+
+                        <button class="btn btn-primary w-100" type="submit">Update Status</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Shipping Info -->
+            @if (Model.Status == OrderStatus.Shipped || Model.Status == OrderStatus.Completed)
+            {
+                <div class="card border-success">
+                    <div class="card-header bg-success bg-opacity-10 border-success">
+                        <h5 class="mb-0 text-success">📦 Shipping Information</h5>
+                    </div>
+                    <div class="card-body">
+                        @if (!string.IsNullOrEmpty(Model.ShippingCarrier))
+                        {
+                            <p class="mb-2">
+                                <strong>Carrier:</strong><br/>
+                                <span class="badge bg-secondary">@Model.ShippingCarrier</span>
+                            </p>
+                        }
+                        @if (!string.IsNullOrEmpty(Model.TrackingNumber))
+                            {
+                                <p class="mb-0">
+                                    <strong>Tracking:</strong><br/>
+                                    <code>@Model.TrackingNumber</code>
+                                    @{
+                                        var url = ThreeDPrintStore.Models.Carriers.TrackingUrl(Model.ShippingCarrier, Model.TrackingNumber);
+                                        if (url != null)
+                                        {
+                                            <a href="@url" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary ms-2">Track</a>
+                                        }
+                                    }
+                                </p>
+                            }
+                    </div>
+                </div>
+            }
+
+            <!-- Status Timeline -->
+            @if (Model.Status == OrderStatus.Cancelled)
+            {
+                <div class="card border-danger">
+                    <div class="card-header bg-danger bg-opacity-10 border-danger">
+                        <h5 class="mb-0 text-danger">Cancelled</h5>
+                    </div>
+                    <div class="card-body">
+                        @if (Model.CancelledAtUtc.HasValue)
+                        {
+                            <p class="mb-0">
+                                <strong>Cancelled At:</strong><br/>
+                                @Model.CancelledAtUtc.Value.ToString("g")
+                            </p>
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (Model.Status == OrderStatus.Refunded)
+            {
+                <div class="card border-warning">
+                    <div class="card-header bg-warning bg-opacity-10 border-warning">
+                        <h5 class="mb-0">Refunded</h5>
+                    </div>
+                    <div class="card-body">
+                        @if (Model.RefundedAtUtc.HasValue)
+                        {
+                            <p class="mb-0">
+                                <strong>Refunded At:</strong><br/>
+                                @Model.RefundedAtUtc.Value.ToString("g")
+                            </p>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
