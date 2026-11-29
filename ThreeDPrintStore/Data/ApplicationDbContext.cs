@@ -21,6 +21,7 @@ namespace ThreeDPrintStore.Data
 			base.OnModelCreating(modelBuilder);
 			modelBuilder.Entity<Order>().HasIndex(o => o.StripeSessionId).IsUnique();
 			modelBuilder.Entity<Order>().HasIndex(o => o.ActiveCartKey).IsUnique();
+			modelBuilder.Entity<Order>().HasIndex(o => o.PrintRequestId).IsUnique();
 			modelBuilder.Entity<CheckoutSubmission>().HasKey(s => s.Token);
 			modelBuilder.Entity<OrderNotification>().HasIndex(n => new { n.OrderId, n.Kind }).IsUnique();
 			

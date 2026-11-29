@@ -38,6 +38,7 @@ namespace ThreeDPrintStore.Services
                     </ul>
                     
                     <h3>Total Price: ${quote.FinalTotalPrice:N2}</h3>
+                    <p>US shipping is added at checkout ($8.95, free when the quote is $50 or more).</p>
                     
                     <p>Ready to move forward? Click the link below to securely complete your payment via Stripe and kick off production:</p>
                     <p><a href='{HtmlEncoder.Default.Encode(stripeCheckoutUrl)}' style='background: #4F46E5; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;'>Pay Now & Start Printing</a></p>

@@ -115,27 +115,121 @@ public class QuoteController : Controller
     [Authorize(Policy = "Admin")]
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public IActionResult SendEmailQuote(int requestId)
+    public async Task<IActionResult> SendEmailQuote(int requestId)
     {
-        return QuotePaymentUnavailable();
+        var origin = PublicOrigin.Get(_configuration, _environment);
+        if (origin == null) return StatusCode(503, "Quote payment is unavailable: public origin is not configured.");
+        var request = await _db.PrintRequests.Include(r => r.Quote).FirstOrDefaultAsync(r => r.Id == requestId);
+        if (request?.Quote == null) return NotFound();
+        if (request.Status is not (QuoteStatus.PendingReview or QuoteStatus.QuoteSent))
+            return Conflict("This quote can no longer be sent.");
+
+        var order = await _db.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.PrintRequestId == requestId);
+        if (order == null)
+        {
+            var cents = (long)Math.Round(request.Quote.FinalTotalPrice * 100m, MidpointRounding.AwayFromZero);
+            var shipping = cents >= 5000 ? 0 : 895;
+            order = new Order
+            {
+                PrintRequestId = requestId, Status = OrderStatus.PendingPayment, CheckoutOrigin = origin,
+                CheckoutToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
+                SubtotalCents = cents, ShippingCents = shipping, TotalCents = cents + shipping, CustomerEmail = request.CustomerEmail,
+                Items = { new OrderItem { ProductId = 0, Name = $"Custom 3D print (request #{request.Id})", UnitPriceCents = cents, Quantity = 1 } }
+            };
+            _db.Orders.Add(order);
+            try { await _db.SaveChangesAsync(); }
+            catch (DbUpdateException)
+            {
+                _db.ChangeTracker.Clear();
+                order = await _db.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.PrintRequestId == requestId);
+                if (order == null) throw;
+                request = await _db.PrintRequests.Include(r => r.Quote).FirstAsync(r => r.Id == requestId);
+            }
+        }
+        if (order.Status != OrderStatus.PendingPayment) return Conflict("This quote has already been paid.");
+
+        try
+        {
+            await _emailService.SendEmailAsync(request, request.Quote!, $"{origin}/Quote/PayQuote?token={order.CheckoutToken}");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Quote email failed for request {RequestId}", requestId);
+            return StatusCode(502, "The quote email could not be sent. Check email settings and try again.");
+        }
+        await _db.PrintRequests.Where(r => r.Id == requestId && r.Status == QuoteStatus.PendingReview)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, QuoteStatus.QuoteSent));
+        return RedirectToAction(nameof(Details), new { id = requestId });
     }
 
     [HttpGet]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public IActionResult PayQuote(string? token)
+    public async Task<IActionResult> PayQuote(string? token)
     {
         Response.Headers["Referrer-Policy"] = "no-referrer";
-        return QuotePaymentUnavailable();
+        if (string.IsNullOrEmpty(token) || token.Length != 64) return NotFound();
+        var order = await _db.Orders.Include(o => o.Items).AsNoTracking()
+            .FirstOrDefaultAsync(o => o.CheckoutToken == token && o.PrintRequestId != null);
+        if (order == null) return NotFound();
+        if (order.Status != OrderStatus.PendingPayment) return RedirectToAction(nameof(QuoteAlreadyPaid));
+        var origin = PublicOrigin.Get(_configuration, _environment);
+        if (origin == null) return StatusCode(503, "Payment is unavailable: public origin is not configured.");
+        try
+        {
+            string? previous = null;
+            if (order.StripeSessionId != null)
+            {
+                var existing = await new Stripe.Checkout.SessionService().GetAsync(order.StripeSessionId);
+                if (existing.PaymentStatus == "paid") return RedirectToAction(nameof(QuoteAlreadyPaid));
+                if (existing.Status == "open" && !string.IsNullOrEmpty(existing.Url)) return Redirect(existing.Url);
+                previous = existing.Id;
+            }
+            var options = new Stripe.Checkout.SessionCreateOptions
+            {
+                Mode = "payment",
+                LineItems = order.Items.Select(i => new Stripe.Checkout.SessionLineItemOptions
+                {
+                    Quantity = i.Quantity,
+                    PriceData = new Stripe.Checkout.SessionLineItemPriceDataOptions
+                    {
+                        Currency = "usd", UnitAmount = i.UnitPriceCents,
+                        ProductData = new Stripe.Checkout.SessionLineItemPriceDataProductDataOptions { Name = i.Name }
+                    }
+                }).ToList(),
+                Metadata = new Dictionary<string, string> { ["order_id"] = order.Id.ToString(), ["order_token"] = order.CheckoutToken },
+                CustomerEmail = order.CustomerEmail,
+                ShippingAddressCollection = new Stripe.Checkout.SessionShippingAddressCollectionOptions { AllowedCountries = new List<string> { "US" } },
+                ShippingOptions = new List<Stripe.Checkout.SessionShippingOptionOptions> {
+                    new() { ShippingRateData = new Stripe.Checkout.SessionShippingOptionShippingRateDataOptions {
+                        Type = "fixed_amount", DisplayName = order.ShippingCents == 0 ? "Free US shipping" : "USPS Shipping",
+                        FixedAmount = new Stripe.Checkout.SessionShippingOptionShippingRateDataFixedAmountOptions { Amount = order.ShippingCents, Currency = "usd" } } }
+                },
+                SuccessUrl = origin + "/Quote/PaymentSuccess",
+                CancelUrl = origin + "/Quote/PaymentCancelled"
+            };
+            // A deterministic key makes concurrent clicks share one session, so the webhook's session match holds.
+            var session = await new Stripe.Checkout.SessionService().CreateAsync(options,
+                new Stripe.RequestOptions { IdempotencyKey = $"quote-order-{order.Id}-after-{previous ?? "none"}" });
+            if (string.IsNullOrEmpty(session.Id) || string.IsNullOrEmpty(session.Url)) return PaymentUnavailable();
+            await _db.Orders.Where(o => o.Id == order.Id && o.Status == OrderStatus.PendingPayment && o.StripeSessionId == previous)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.StripeSessionId, session.Id));
+            var stored = await _db.Orders.AsNoTracking().Where(o => o.Id == order.Id).Select(o => o.StripeSessionId).SingleAsync();
+            return stored == session.Id ? Redirect(session.Url) : RedirectToAction(nameof(PayQuote), new { token });
+        }
+        catch (Stripe.StripeException ex)
+        {
+            _logger.LogError(ex, "Unable to create quote checkout for order {OrderId}", order.Id);
+            return PaymentUnavailable();
+        }
+    }
+
+    private IActionResult PaymentUnavailable()
+    {
+        Response.Headers.CacheControl = "no-store";
+        return StatusCode(StatusCodes.Status503ServiceUnavailable, "Payment is temporarily unavailable. Please try again shortly or contact the store.");
     }
 
     [HttpGet] public IActionResult PaymentSuccess() => View();
     [HttpGet] public IActionResult PaymentCancelled() => View();
     [HttpGet] public IActionResult QuoteAlreadyPaid() => View();
-
-    private IActionResult QuotePaymentUnavailable()
-    {
-        Response.Headers.CacheControl = "no-store";
-        return StatusCode(StatusCodes.Status503ServiceUnavailable,
-            "Quote payment and payment-link emails are temporarily unavailable. Please contact the store.");
-    }
 }

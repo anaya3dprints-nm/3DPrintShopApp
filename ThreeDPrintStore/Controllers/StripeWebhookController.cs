@@ -89,6 +89,9 @@ public class StripeWebhookController : ControllerBase
                 .SetProperty(o => o.ShippingAddress, address));
         if (changed == 1)
         {
+            if (order.PrintRequestId != null)
+                await _db.PrintRequests.Where(r => r.Id == order.PrintRequestId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, QuoteStatus.Paid));
             _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "Confirmation" });
             await _db.SaveChangesAsync();
         }

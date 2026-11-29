@@ -126,6 +126,10 @@ else if (Model.Quote != null)
 
 @if (Model.Quote != null && (Model.Status == ThreeDPrintStore.Models.QuoteStatus.PendingReview || Model.Status == ThreeDPrintStore.Models.QuoteStatus.QuoteSent))
 {
-<p class="text-warning">Quote payment and payment-link emails are temporarily unavailable.</p>
+<form asp-action="SendEmailQuote" asp-controller="Quote" method="post">
+    <input type="hidden" name="requestId" value="@Model.Id" />
+    <button type="submit" class="btn btn-primary">Send Quote to Customer</button>
+</form>
+@if (Model.Status == ThreeDPrintStore.Models.QuoteStatus.QuoteSent) { <span class="align-self-center text-muted">Quote sent; sending again re-emails the same payment link.</span> }
 }
 </div>

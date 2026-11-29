@@ -1,0 +1,47 @@
+@model ThreeDPrintStore.Controllers.TrackViewModel
+@using ThreeDPrintStore.Models
+@{
+    ViewData["Title"] = "Track your order";
+    var order = Model.Order;
+}
+<h1>Track your order</h1>
+<form asp-action="Index" method="post" class="mb-4">
+    <div class="mb-3">
+        <label class="form-label">Order number</label>
+        <input class="form-control" name="orderId" type="number" min="1" required />
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Email used at checkout</label>
+        <input class="form-control" name="email" type="email" maxlength="255" required />
+    </div>
+    <button class="btn btn-primary" type="submit">Look up order</button>
+</form>
+
+@if (Model.Searched && order == null)
+{
+    <p class="text-danger">We couldn't find a paid order matching those details.</p>
+}
+@if (order != null)
+{
+    var url = Carriers.TrackingUrl(order.ShippingCarrier, order.TrackingNumber);
+    <section class="card p-3">
+        <h2 class="h5">Order #@order.Id — @order.Status</h2>
+        <p>Placed @order.CreatedAtUtc.ToString("yyyy-MM-dd") · Total $@((order.TotalCents / 100m).ToString("F2"))</p>
+        <ul>
+            @foreach (var item in order.Items)
+            {
+                <li>@item.Quantity × @item.Name</li>
+            }
+        </ul>
+        @if (order.ShippedAtUtc != null)
+        {
+            <p>Shipped @order.ShippedAtUtc.Value.ToString("yyyy-MM-dd") via @(order.ShippingCarrier ?? "carrier").
+                Tracking:
+                @if (url != null) { <a href="@url" target="_blank" rel="noopener noreferrer">@order.TrackingNumber</a> }
+                else { @order.TrackingNumber }
+            </p>
+        }
+        @if (order.DeliveredAtUtc != null) { <p>Delivered @order.DeliveredAtUtc.Value.ToString("yyyy-MM-dd").</p> }
+        @if (order.Status == OrderStatus.Cancelled) { <p>This order was cancelled and refunded.</p> }
+    </section>
+}

@@ -25,6 +25,9 @@
                 <li class="nav-item">
                     <a class="nav-link text-dark fw-semibold" asp-controller="Quote" asp-action="RequestForm">Custom Quote Request</a>
                 </li>
+                <li class="nav-item">
+                    <a class="nav-link text-dark" asp-controller="Track" asp-action="Index">Track Order</a>
+                </li>
                 @if (User.Identity?.IsAuthenticated == true)
                 {
                     <li class="nav-item">

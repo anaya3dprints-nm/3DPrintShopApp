@@ -31,6 +31,7 @@ public class OrderNotificationSender
             {
                 "Confirmation" => $"Order #{notification.OrderId} confirmed",
                 "Production" => $"Order #{notification.OrderId} in production",
+                "Cancellation" => $"Order #{notification.OrderId} cancelled and refunded",
                 _ => $"Order #{notification.OrderId} shipped"
             };
             message.Body = new TextPart("plain")
@@ -39,7 +40,8 @@ public class OrderNotificationSender
                 {
                     "Confirmation" => $"Thank you. Your order #{notification.OrderId} has been paid and is being prepared.",
                     "Production" => $"Your order #{notification.OrderId} is now in production.",
-                    _ => $"Your order #{notification.OrderId} has shipped. Tracking: {notification.Order.TrackingNumber}"
+                    "Cancellation" => $"Your order #{notification.OrderId} has been cancelled and a full refund issued to your original payment method.",
+                    _ => ShipmentText(notification.Order)
                 }
             };
             using var client = new SmtpClient();
@@ -60,5 +62,15 @@ public class OrderNotificationSender
         notification.SendingUntilUtc = null;
         await _db.SaveChangesAsync();
         return notification.SentAtUtc != null;
+    }
+
+    private string ShipmentText(Models.Order o)
+    {
+        var text = $"Your order #{o.Id} has shipped via {o.ShippingCarrier ?? "carrier"}. Tracking: {o.TrackingNumber}";
+        var url = Models.Carriers.TrackingUrl(o.ShippingCarrier, o.TrackingNumber);
+        if (url != null) text += $"\nTrack it: {url}";
+        var site = _configuration["SiteUrl"]?.TrimEnd('/');
+        if (!string.IsNullOrEmpty(site)) text += $"\nOrder status: {site}/Track";
+        return text;
     }
 }
