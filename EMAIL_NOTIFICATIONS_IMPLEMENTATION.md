@@ -143,3 +143,196 @@ The existing Admin Order Management interface automatically:
 - Email preferences per customer
 - Webhook notifications for integrations
 - SMS notifications as alternative
+
+EMAIL NOTIFICATION FLOW DIAGRAM
+═════════════════════════════════════════════════════════════════════════════
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                           ADMIN INTERFACE                                   │
+│                      Order Management Panel                                 │
+└────────────────────────────────┬────────────────────────────────────────────┘
+                                 │
+                                 ▼
+         ╔═══════════════════════════════════════════╗
+         ║   Update Order Status (HTTP POST)         ║
+         ║   • Paid, Shipped, or Completed          ║
+         ║   • Optionally: Tracking number, carrier ║
+         ╚═════════════════════════════════════════════╝
+                                 │
+                                 ▼
+         ╔═══════════════════════════════════════════╗
+         ║   OrderController.UpdateStatus()          ║
+         ║   • Validate status transition            ║
+         ║   • Update Order.Status                   ║
+         ║   • Create OrderNotification record       ║
+         ║   • Kind = "StatusNotification"           ║
+         ╚═════════════════════════════════════════════╝
+                                 │
+                                 ▼
+         ╔═══════════════════════════════════════════╗
+         ║   DATABASE: OrderNotification Created    ║
+         ║   • OrderId: [id]                         ║
+         ║   • Kind: "StatusNotification"            ║
+         ║   • CreatedAtUtc: NOW                     ║
+         ║   • SentAtUtc: NULL (not sent yet)        ║
+         ║   • Attempts: 0                           ║
+         ╚═════════════════════════════════════════════╝
+                                 │
+                                 ▼
+              (Background Task - Every 30 seconds)
+         ╔═══════════════════════════════════════════╗
+         ║   OrderNotificationWorker                 ║
+         ║   • Query unsent notifications            ║
+         ║   • Take up to 20 notifications           ║
+         ║   • For each: call OrderNotificationSender║
+         ╚═════════════════════════════════════════════╝
+                                 │
+                                 ▼
+         ╔═══════════════════════════════════════════╗
+         ║   OrderNotificationSender.SendAsync()     ║
+         ║   • Lock notification (SendingUntilUtc)  ║
+         ║   • Check Kind == "StatusNotification"    ║
+         ║   • Call EmailService.SendAsync()         ║
+         ╚═════════════════════════════════════════════╝
+                                 │
+                                 ▼
+         ╔═══════════════════════════════════════════╗
+         ║   MailKitEmailService.                    ║
+         ║   SendOrderStatusNotificationAsync()      ║
+         ║   • Get status-specific content           ║
+         ║   • Determine template (Paid/Shipped/etc)║
+         ║   • Render HTML email                     ║
+         ║   • Connect to SMTP server                ║
+         ║   • Authenticate with credentials        ║
+         ║   • Send email via TLS                    ║
+         ╚═════════════════════════════════════════════╝
+                                 │
+                        ┌────────┴────────┐
+                        ▼                 ▼
+        ╔══════════════════════╗  ╔══════════════════╗
+        ║   EMAIL TEMPLATES    ║  ║   SMTP SUCCESS   ║
+        ╠══════════════════════╣  ╠══════════════════╣
+        ║ PAID:                ║  ║ ✓ Email sent     ║
+        ║ "Order Confirmed"    ║  ║ ✓ SentAtUtc set  ║
+        ║ Payment received msg ║  ║ ✓ No retry needed║
+        ║                      ║  ║                  ║
+        ║ SHIPPED:             ║  └──────┬───────────┘
+        ║ "Order Shipped"      ║         │
+        ║ Tracking + Links     ║         ▼
+        ║                      ║  ╔══════════════════╗
+        ║ COMPLETED:           ║  ║  NOTIFICATION    ║
+        ║ "Order Delivered"    ║  ║  RECORD UPDATED  ║
+        ║ Thank you message    ║  ║                  ║
+        ╚══════════════════════╝  ║ SentAtUtc: NOW   ║
+                                  ║ LastError: NULL  ║
+                                  ║ Attempts: 1      ║
+                                  └──────┬───────────┘
+                                         │
+                                         ▼
+                                 ╔══════════════════╗
+                                 ║   CUSTOMER      ║
+                                 ║   RECEIVES      ║
+                                 ║   EMAIL  ✉️      ║
+                                 ╚══════════════════╝
+
+
+ERROR HANDLING & RETRY LOGIC
+═════════════════════════════════════════════════════════════════════════════
+
+                    SMTP CONNECTION FAILS
+                            │
+                            ▼
+              ╔════════════════════════════╗
+              ║   Email Send Exception     ║
+              ║   (Generic error message)  ║
+              ╚════════════════════════════╝
+                            │
+                            ▼
+              ╔════════════════════════════╗
+              ║   Update OrderNotification ║
+              ║ • LastError: "Delivery     ║
+              ║   failed; check..."        ║
+              ║ • Attempts: increment      ║
+              ║ • NextAttemptAtUtc:        ║
+              ║   exponential backoff      ║
+              ║   (2 min → 4 min → 8...→   ║
+              ║    up to 60 min max)       ║
+              ╚════════════════════════════╝
+                            │
+                            ▼
+              ╔════════════════════════════╗
+              ║   Wait for Next Interval   ║
+              ║   (30 seconds)             ║
+              ║   Check NextAttemptAtUtc   ║
+              ║   If time passed: RETRY    ║
+              ╚════════════════════════════╝
+                            │
+                 ┌──────────┴──────────┐
+                 ▼                     ▼
+         ✓ RETRY SUCCEEDS     ✗ ALL RETRIES FAIL
+         Send email           Email stuck in queue
+         Update SentAtUtc     LastError persists
+
+
+EMAIL STATUS CODES
+═════════════════════════════════════════════════════════════════════════════
+
+PAID STATUS → Email Subject: "Order #123 Confirmed - Production Starting Soon"
+
+    HTML Email Contains:
+    ┌─────────────────────────────────────────┐
+    │ Thank you for your purchase!            │
+    │                                         │
+    │ Your order #123 has been received and   │
+    │ payment confirmed.                      │
+    │                                         │
+    │ Your order is now being prepared for    │
+    │ production. We'll notify you as soon as │
+    │ your items ship.                        │
+    │                                         │
+    │ Anaya 3D Prints                         │
+    └─────────────────────────────────────────┘
+
+
+SHIPPED STATUS → Email Subject: "Order #123 Has Shipped!"
+
+    HTML Email Contains:
+    ┌──────────────────────────────────────────┐
+    │ Your order has arrived!                 │
+    │                                         │
+    │ Tracking Number: [NUMBER]               │
+    │ Carrier: USPS/UPS                       │
+    │ [CLICKABLE TRACKING LINK]◄──┐           │
+    │                              │           │
+    │ You can track your package   │           │
+    │ using the information above. │           │
+    │                              │           │
+    │ Anaya 3D Prints             └──────┐    │
+    └──────────────────────────────────────┘    │
+                                                 │
+                              ┌──────────────────┘
+                              ▼
+              ┌────────────────────────────────┐
+              │  USPS/UPS Tracking Website     │
+              │  Live package status visible   │
+              └────────────────────────────────┘
+
+
+COMPLETED STATUS → Email Subject: "Order #123 Delivered"
+
+    HTML Email Contains:
+    ┌──────────────────────────────────────────┐
+    │ Your order has arrived!                 │
+    │                                         │
+    │ Your order #123 has been delivered.     │
+    │                                         │
+    │ We hope you're enjoying your 3D printed │
+    │ items! If you have any feedback or need │
+    │ anything else, we'd love to hear from   │
+    │ you.                                    │
+    │                                         │
+    │ Thank you for your business!            │
+    │                                         │
+    │ Anaya 3D Prints                         │
+    └──────────────────────────────────────────┘
+
