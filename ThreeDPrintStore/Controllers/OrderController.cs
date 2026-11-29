@@ -61,6 +61,19 @@ public class OrderController : Controller
         // Handle status-specific updates and create email notifications
         if (newStatus == OrderStatus.Paid)
         {
+            // Only reachable from PendingPayment (see IsValidTransition), so stock is deducted once.
+            // Mirrors the deduction in StripeWebhookService.
+            var items = await _db.OrderItems.Where(i => i.OrderId == id).ToListAsync();
+            foreach (var item in items)
+            {
+                await _db.ProductInventories
+                    .Where(p => p.ProductId == item.ProductId)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(p => p.QuantityAvailable, p => p.QuantityAvailable - item.Quantity)
+                        .SetProperty(p => p.QuantitySold, p => p.QuantitySold + item.Quantity)
+                        .SetProperty(p => p.LastUpdatedUtc, DateTime.UtcNow));
+            }
+
             _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "StatusNotification" });
         }
         else if (newStatus == OrderStatus.Shipped)

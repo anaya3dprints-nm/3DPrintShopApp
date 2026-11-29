@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ThreeDPrintStore.Data;
 using ThreeDPrintStore.Models;
@@ -58,5 +59,49 @@ public class OrderAdminTests
         Assert.Equal(HttpStatusCode.OK, track.StatusCode);
         Assert.Contains("9400TESTTRACK", trackHtml);
         Assert.Contains("progress-bar", trackHtml);
+    }
+
+    [Fact]
+    public async Task AdminMarkingPendingOrderPaidDeductsInventoryOnce()
+    {
+        using var factory = new StoreFactory();
+        factory.InitializeDatabase();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            db.ProductInventories.Add(new ProductInventory { ProductId = 7, QuantityAvailable = 10, QuantitySold = 0 });
+            db.Orders.Add(new Order
+            {
+                Id = 43,
+                Status = OrderStatus.PendingPayment,
+                TotalCents = 2790,
+                SubtotalCents = 2790,
+                CheckoutToken = "tok43",
+                Items = { new OrderItem { ProductId = 7, Name = "Gadget", UnitPriceCents = 1395, Quantity = 2 } }
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var client = factory.CreateStoreClient();
+        var token = await HttpTestHelpers.AntiforgeryToken(client, "/Account/Login");
+        await client.PostAsync("/Account/Login", HttpTestHelpers.Form(token,
+            ("Username", StoreFactory.Username), ("Password", StoreFactory.Password)));
+
+        var formToken = await HttpTestHelpers.AntiforgeryToken(client, "/Order/Details/43");
+        var first = await client.PostAsync("/Order/UpdateStatus", HttpTestHelpers.Form(formToken,
+            ("id", "43"), ("newStatus", "Paid")));
+        Assert.Equal(HttpStatusCode.Redirect, first.StatusCode);
+
+        // A repeat Paid request is an invalid transition and must not deduct stock again.
+        var second = await client.PostAsync("/Order/UpdateStatus", HttpTestHelpers.Form(formToken,
+            ("id", "43"), ("newStatus", "Paid")));
+        Assert.Equal(HttpStatusCode.BadRequest, second.StatusCode);
+
+        using var verifyScope = factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var inventory = await verifyDb.ProductInventories.AsNoTracking().SingleAsync(p => p.ProductId == 7);
+        Assert.Equal(8, inventory.QuantityAvailable);
+        Assert.Equal(2, inventory.QuantitySold);
+        Assert.Equal(OrderStatus.Paid, (await verifyDb.Orders.AsNoTracking().SingleAsync(o => o.Id == 43)).Status);
     }
 }
