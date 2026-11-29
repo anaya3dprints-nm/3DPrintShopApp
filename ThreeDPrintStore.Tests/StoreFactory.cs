@@ -113,6 +113,7 @@ public sealed class StoreFactory : WebApplicationFactory<CartController>
             return Task.CompletedTask;
         }
         public Task SendSubmissionConfirmationAsync(PrintRequest request) => Task.CompletedTask;
+        public Task SendOrderStatusNotificationAsync(Order order) => Task.CompletedTask;
     }
 
     private sealed class FakeCartController(

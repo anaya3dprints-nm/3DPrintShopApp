@@ -3,6 +3,7 @@ using MailKit.Security;
 using Microsoft.EntityFrameworkCore;
 using MimeKit;
 using ThreeDPrintStore.Data;
+using ThreeDPrintStore.Services;
 
 namespace ThreeDPrintStore.Services;
 
@@ -10,8 +11,10 @@ public class OrderNotificationSender
 {
     private readonly ApplicationDbContext _db;
     private readonly IConfiguration _configuration;
+    private readonly IEmailService _emailService;
 
-    public OrderNotificationSender(ApplicationDbContext db, IConfiguration configuration) => (_db, _configuration) = (db, configuration);
+    public OrderNotificationSender(ApplicationDbContext db, IConfiguration configuration, IEmailService emailService) 
+        => (_db, _configuration, _emailService) = (db, configuration, emailService);
 
     public async Task<bool> SendAsync(int id)
     {
@@ -24,31 +27,41 @@ public class OrderNotificationSender
         var notification = await _db.OrderNotifications.Include(n => n.Order).FirstAsync(n => n.Id == id);
         try
         {
-            var message = new MimeMessage();
-            message.From.Add(MailboxAddress.Parse(_configuration["EmailSettings:SenderEmail"] ?? ""));
-            message.To.Add(MailboxAddress.Parse(notification.Order.CustomerEmail ?? ""));
-            message.Subject = notification.Kind switch
+            // For status notifications, use the email service to send formatted HTML emails
+            if (notification.Kind == "StatusNotification")
             {
-                "Confirmation" => $"Order #{notification.OrderId} confirmed",
-                "Production" => $"Order #{notification.OrderId} in production",
-                "Cancellation" => $"Order #{notification.OrderId} cancelled and refunded",
-                _ => $"Order #{notification.OrderId} shipped"
-            };
-            message.Body = new TextPart("plain")
+                await _emailService.SendOrderStatusNotificationAsync(notification.Order);
+            }
+            else
             {
-                Text = notification.Kind switch
+                // Legacy text-based notifications
+                var message = new MimeMessage();
+                message.From.Add(MailboxAddress.Parse(_configuration["EmailSettings:SenderEmail"] ?? ""));
+                message.To.Add(MailboxAddress.Parse(notification.Order.CustomerEmail ?? ""));
+                message.Subject = notification.Kind switch
                 {
-                    "Confirmation" => $"Thank you. Your order #{notification.OrderId} has been paid and is being prepared.",
-                    "Production" => $"Your order #{notification.OrderId} is now in production.",
-                    "Cancellation" => $"Your order #{notification.OrderId} has been cancelled and a full refund issued to your original payment method.",
-                    _ => ShipmentText(notification.Order)
-                }
-            };
-            using var client = new SmtpClient();
-            client.Timeout = 30000;
-            await client.ConnectAsync(_configuration["EmailSettings:Host"] ?? "", int.Parse(_configuration["EmailSettings:Port"] ?? "587"), SecureSocketOptions.StartTls);
-            await client.AuthenticateAsync(_configuration["EmailSettings:Username"] ?? "", _configuration["EmailSettings:Password"] ?? "");
-            await client.SendAsync(message);
+                    "Confirmation" => $"Order #{notification.OrderId} confirmed",
+                    "Production" => $"Order #{notification.OrderId} in production",
+                    "Cancellation" => $"Order #{notification.OrderId} cancelled and refunded",
+                    _ => $"Order #{notification.OrderId} shipped"
+                };
+                message.Body = new TextPart("plain")
+                {
+                    Text = notification.Kind switch
+                    {
+                        "Confirmation" => $"Thank you. Your order #{notification.OrderId} has been paid and is being prepared.",
+                        "Production" => $"Your order #{notification.OrderId} is now in production.",
+                        "Cancellation" => $"Your order #{notification.OrderId} has been cancelled and a full refund issued to your original payment method.",
+                        _ => ShipmentText(notification.Order)
+                    }
+                };
+                using var client = new SmtpClient();
+                client.Timeout = 30000;
+                await client.ConnectAsync(_configuration["EmailSettings:Host"] ?? "", int.Parse(_configuration["EmailSettings:Port"] ?? "587"), SecureSocketOptions.StartTls);
+                await client.AuthenticateAsync(_configuration["EmailSettings:Username"] ?? "", _configuration["EmailSettings:Password"] ?? "");
+                await client.SendAsync(message);
+            }
+
             notification.SentAtUtc = DateTime.UtcNow;
             notification.LastError = null;
             notification.NextAttemptAtUtc = null;

@@ -14,7 +14,9 @@ public class OrderController : Controller
 {
     private readonly ApplicationDbContext _db;
     private readonly IConfiguration _configuration;
-    public OrderController(ApplicationDbContext db, IConfiguration configuration) => (_db, _configuration) = (db, configuration);
+    private readonly IEmailService _emailService;
+    public OrderController(ApplicationDbContext db, IConfiguration configuration, IEmailService emailService) 
+        => (_db, _configuration, _emailService) = (db, configuration, emailService);
 
     [HttpGet]
     public async Task<IActionResult> Index() => View(await _db.Orders.AsNoTracking().Include(o => o.Items)
@@ -46,17 +48,22 @@ public class OrderController : Controller
         order.Status = newStatus;
         order.UpdatedAtUtc = DateTime.UtcNow;
 
-        // Handle status-specific updates
-        if (newStatus == OrderStatus.Shipped)
+        // Handle status-specific updates and create email notifications
+        if (newStatus == OrderStatus.Paid)
+        {
+            _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "StatusNotification" });
+        }
+        else if (newStatus == OrderStatus.Shipped)
         {
             order.TrackingNumber = trackingNumber;
             order.ShippingCarrier = carrier;
             order.ShippedAtUtc = DateTime.UtcNow;
-            _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "Shipment" });
+            _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "StatusNotification" });
         }
         else if (newStatus == OrderStatus.Completed)
         {
             order.DeliveredAtUtc = DateTime.UtcNow;
+            _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "StatusNotification" });
         }
         else if (newStatus == OrderStatus.Cancelled || newStatus == OrderStatus.Refunded)
         {
@@ -216,7 +223,7 @@ public class OrderController : Controller
     public async Task<IActionResult> RetryNotification(int id)
     {
         if (!await _db.OrderNotifications.AnyAsync(n => n.Id == id)) return NotFound();
-        await new OrderNotificationSender(_db, _configuration).SendAsync(id);
+        await new OrderNotificationSender(_db, _configuration, _emailService).SendAsync(id);
         return RedirectToAction(nameof(Index));
     }
 }
