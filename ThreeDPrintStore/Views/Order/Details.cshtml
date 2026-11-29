@@ -13,7 +13,7 @@
             </p>
         </div>
         <div class="col-auto">
-            <a asp-action="AdminIndex" class="btn btn-secondary">Back to Orders</a>
+            <a asp-action="Index" class="btn btn-secondary">Back to Orders</a>
         </div>
     </div>
 
@@ -195,6 +195,13 @@
                             <p class="mb-2">
                                 <strong>Carrier:</strong><br/>
                                 <span class="badge bg-secondary">@Model.ShippingCarrier</span>
+                            </p>
+                        }
+                        @if (Model.ShippedAtUtc.HasValue)
+                        {
+                            <p class="mb-2">
+                                <strong>Shipped Date:</strong><br/>
+                                @Model.ShippedAtUtc.Value.ToString("MMM dd, yyyy h:mm tt") UTC
                             </p>
                         }
                         @if (!string.IsNullOrEmpty(Model.TrackingNumber))

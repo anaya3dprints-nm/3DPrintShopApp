@@ -217,6 +217,8 @@ public class CartController : Controller
                             if (submission != null) return Conflict("This checkout expired. Reload your cart to start a new one.");
                             continue;
                         }
+                        if (existing.Status == "complete" && existing.PaymentStatus == "paid")
+                            return StatusCode(503, "Payment was received for this order and is awaiting confirmation. Please do not pay again; contact us if it does not update shortly.");
                         if (existing.Status != "open" || existing.PaymentStatus != "unpaid" || string.IsNullOrEmpty(existing.Url))
                             return Unavailable();
                         if (!SameOrder(order, desired))

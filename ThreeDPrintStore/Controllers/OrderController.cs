@@ -22,6 +22,16 @@ public class OrderController : Controller
     public async Task<IActionResult> Index() => View(await _db.Orders.AsNoTracking().Include(o => o.Items)
         .Include(o => o.Notifications).OrderByDescending(o => o.CreatedAtUtc).ToListAsync());
 
+    [HttpGet]
+    public async Task<IActionResult> Details(int id)
+    {
+        var order = await _db.Orders.AsNoTracking()
+            .Include(o => o.Items)
+            .Include(o => o.Notifications)
+            .FirstOrDefaultAsync(o => o.Id == id);
+        return order == null ? NotFound() : View(order);
+    }
+
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateStatus(int id, OrderStatus newStatus, string? trackingNumber, string? carrier)
     {

@@ -55,9 +55,10 @@ public class WebhookTests
 
         var good = Payload(id, "cs_test_1", 1395, "paid");
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, good, false)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, Payload(id, "cs_wrong", 1395, "paid"))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, Payload(id, "cs_test_1", 1, "paid"))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, good.Replace("test-order-token", "wrong-token"))).StatusCode);
+        // Validly signed but mismatched events are acknowledged (200) so Stripe does not retry them; the DB checks below prove they were not applied.
+        Assert.Equal(HttpStatusCode.OK, (await Send(client, Payload(id, "cs_wrong", 1395, "paid"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Send(client, Payload(id, "cs_test_1", 1, "paid"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Send(client, good.Replace("test-order-token", "wrong-token"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Send(client, Payload(id, "cs_test_1", 1395, "unpaid"))).StatusCode);
         using (var scope = factory.Services.CreateScope())
         {
@@ -107,7 +108,7 @@ public class WebhookTests
             quoteId = request.Quote.Id;
         }
         var good = QuotePayload(requestId, quoteId, 4250, "pi_quote_1");
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(client, QuotePayload(requestId, quoteId, 1, "pi_quote_1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Send(client, QuotePayload(requestId, quoteId, 1, "pi_quote_1"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Send(client, good)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Send(client, good)).StatusCode);
         using (var scope = factory.Services.CreateScope())

@@ -39,7 +39,10 @@ public class StripeWebhookController : ControllerBase
         try
         {
             var json = await new StreamReader(Request.Body).ReadToEndAsync();
-            stripeEvent = EventUtility.ConstructEvent(json, Request.Headers["Stripe-Signature"], secret);
+            // The account's webhook API version can be newer than the Stripe.net SDK's expected version.
+            // The signature is still verified; we only read stable fields, so skip the version check.
+            stripeEvent = EventUtility.ConstructEvent(json, Request.Headers["Stripe-Signature"], secret,
+                tolerance: 300, throwOnApiVersionMismatch: false);
         }
         catch (StripeException ex)
         {

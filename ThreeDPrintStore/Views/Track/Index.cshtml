@@ -211,6 +211,29 @@
                             <span class="badge bg-primary fs-6">@order.Status</span>
                         </p>
 
+                        @{
+                            var stages = new[] { OrderStatus.PendingPayment, OrderStatus.Paid, OrderStatus.Processing, OrderStatus.Shipped, OrderStatus.Completed };
+                            var isClosed = order.Status is OrderStatus.Cancelled or OrderStatus.Refunded;
+                            var currentIndex = Array.IndexOf(stages, order.Status);
+                            var percent = isClosed ? 0 : (int)Math.Round(currentIndex / (double)(stages.Length - 1) * 100);
+                        }
+                        @if (isClosed)
+                        {
+                            <p class="text-muted small">Progress is not available for cancelled or refunded orders.</p>
+                        }
+                        else
+                        {
+                            <div class="progress mb-2" role="progressbar" aria-label="Order progress" aria-valuenow="@percent" aria-valuemin="0" aria-valuemax="100">
+                                <div class="progress-bar bg-success" style="width: @percent%">@percent%</div>
+                            </div>
+                            <div class="d-flex justify-content-between small text-muted mb-3">
+                                @foreach (var stage in stages)
+                                {
+                                    <span class="@(stage <= order.Status ? "fw-bold text-dark" : "")">@stage</span>
+                                }
+                            </div>
+                        }
+
                         @switch (order.Status)
                         {
                             case OrderStatus.PendingPayment:

@@ -27,7 +27,7 @@
                     <tr>
                         <td><strong>#@order.Id</strong></td>
                         <td>@order.ShippingName</td>
-                        <td>$@(order.TotalCents / 100.00m).ToString("0.00")</td>
+                        <td>@((order.TotalCents / 100m).ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-US")))</td>
                         <td>
                             <span class="badge bg-info">@order.Status</span>
                         </td>
