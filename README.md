@@ -63,10 +63,19 @@ customer uploads.
   paid-event handling, email, and the admin workflow with Stripe test mode
   before accepting real payments.
 
-Custom-quote payment and quote emails are disabled: quote checkout does not yet
-persist and reconcile checkout attempts across Stripe's idempotency retention
-window, and quote shipping has not been specified. Reconcile any previously
-issued payment links or open sessions in Stripe before re-enabling this flow.
+Custom quotes: after generating a quote, **Send Quote to Customer** creates one
+order for the request (quote price plus the standard US shipping rate) and emails
+a private payment link (`/Quote/PayQuote`). Sending again re-emails the same link.
+Payment is confirmed by the same Stripe webhook as cart orders, and the order then
+follows the normal flow below.
+
+Fulfilment: on the admin **Orders** page, export orders to ship as CSV and import
+it into Stamps.com to print labels, then enter the carrier and tracking number
+and mark the order shipped (the customer is emailed a tracking link). Mark it
+delivered when it arrives, or cancel and fully refund before shipping. Customers
+can look up status at `/Track` with their order number and checkout email. Set
+`SiteUrl` to include that link in shipment emails.
+
 The discounted local-delivery option is also unavailable until address
 eligibility can be reliably verified; standard US shipping remains available.
 Cart checkout reuses an open payment session for the same browser and order.

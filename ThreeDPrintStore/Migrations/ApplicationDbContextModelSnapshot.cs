@@ -43,6 +43,9 @@ namespace ThreeDPrintStore.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("CartKey")
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
@@ -68,6 +71,9 @@ namespace ThreeDPrintStore.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("DeliveredAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("NextCartIdentity")
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
@@ -75,8 +81,18 @@ namespace ThreeDPrintStore.Migrations
                     b.Property<bool>("PremiumCacheDrop")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("PrintRequestId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("ShippedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ShippingAddress")
                         .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ShippingCarrier")
+                        .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
                     b.Property<long>("ShippingCents")
@@ -105,6 +121,10 @@ namespace ThreeDPrintStore.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("StripeRefundId")
+                        .HasMaxLength(255)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("StripeSessionId")
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
@@ -122,6 +142,9 @@ namespace ThreeDPrintStore.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ActiveCartKey")
+                        .IsUnique();
+
+                    b.HasIndex("PrintRequestId")
                         .IsUnique();
 
                     b.HasIndex("StripeSessionId")

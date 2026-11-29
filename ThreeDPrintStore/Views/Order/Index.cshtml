@@ -3,6 +3,7 @@
     ViewData["Title"] = "Orders";
 }
 <h1>Orders</h1>
+<p><a asp-action="ExportShipments">Export orders to ship (CSV for Stamps.com import)</a></p>
 <p>Notifications are retried automatically; pending notifications can also be retried below.</p>
 @foreach (var order in Model)
 {
@@ -33,11 +34,30 @@
             <form asp-action="Update" method="post">
                 <input type="hidden" name="id" value="@order.Id" />
                 <input type="hidden" name="status" value="Shipped" />
+                <label>Carrier <select name="carrier">@foreach (var c in Carriers.All) { <option>@c</option> }</select></label>
                 <label>Tracking number <input name="trackingNumber" maxlength="255" required /></label>
                 <button class="btn btn-primary" type="submit">Mark shipped</button>
             </form>
         }
-        @if (order.Status == OrderStatus.Shipped) { <p>Tracking: @order.TrackingNumber</p> }
+        @if (order.Status is OrderStatus.Shipped or OrderStatus.Delivered)
+        {
+            var url = Carriers.TrackingUrl(order.ShippingCarrier, order.TrackingNumber);
+            <p>@order.ShippingCarrier tracking: @if (url != null) { <a href="@url" target="_blank" rel="noopener noreferrer">@order.TrackingNumber</a> } else { @order.TrackingNumber }</p>
+        }
+        @if (order.Status == OrderStatus.Shipped)
+        {
+            <form asp-action="Deliver" method="post">
+                <input type="hidden" name="id" value="@order.Id" />
+                <button class="btn btn-secondary" type="submit">Mark delivered</button>
+            </form>
+        }
+        @if (order.Status is OrderStatus.Paid or OrderStatus.InProduction)
+        {
+            <form asp-action="Cancel" method="post" onsubmit="return confirm('Cancel and fully refund this order?');">
+                <input type="hidden" name="id" value="@order.Id" />
+                <button class="btn btn-outline-danger" type="submit">Cancel &amp; refund</button>
+            </form>
+        }
         @foreach (var notification in order.Notifications)
         {
             <div>

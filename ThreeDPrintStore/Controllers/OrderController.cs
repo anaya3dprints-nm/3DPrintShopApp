@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Stripe;
+using System.Text;
 using ThreeDPrintStore.Data;
 using ThreeDPrintStore.Models;
 using ThreeDPrintStore.Services;
@@ -19,22 +21,115 @@ public class OrderController : Controller
         .Include(o => o.Notifications).OrderByDescending(o => o.CreatedAtUtc).ToListAsync());
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Update(int id, OrderStatus status, string? trackingNumber)
+    public async Task<IActionResult> Update(int id, OrderStatus status, string? trackingNumber, string? carrier)
     {
         if (status != OrderStatus.InProduction && status != OrderStatus.Shipped) return BadRequest();
         trackingNumber = trackingNumber?.Trim();
+        if (status == OrderStatus.Shipped && (carrier == null || !Carriers.All.Contains(carrier))) return BadRequest("A valid carrier is required.");
         if (status == OrderStatus.Shipped && (string.IsNullOrEmpty(trackingNumber) || trackingNumber.Length > 255))
             return BadRequest("A tracking number of at most 255 characters is required.");
         await using var transaction = await _db.Database.BeginTransactionAsync();
         var expected = status == OrderStatus.InProduction ? OrderStatus.Paid : OrderStatus.InProduction;
         var changed = await _db.Orders.Where(o => o.Id == id && o.Status == expected)
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, status)
-                .SetProperty(o => o.TrackingNumber, status == OrderStatus.Shipped ? trackingNumber : null));
+                .SetProperty(o => o.TrackingNumber, status == OrderStatus.Shipped ? trackingNumber : null)
+                .SetProperty(o => o.ShippingCarrier, status == OrderStatus.Shipped ? carrier : null)
+                .SetProperty(o => o.ShippedAtUtc, status == OrderStatus.Shipped ? DateTime.UtcNow : (DateTime?)null));
         if (changed == 0) return BadRequest("Invalid order transition.");
+        await MirrorRequestStatus(id, status == OrderStatus.Shipped ? QuoteStatus.Shipped : QuoteStatus.InProduction);
         _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = status == OrderStatus.Shipped ? "Shipment" : "Production" });
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
         return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Deliver(int id)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var changed = await _db.Orders.Where(o => o.Id == id && o.Status == OrderStatus.Shipped)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.Delivered)
+                .SetProperty(o => o.DeliveredAtUtc, DateTime.UtcNow));
+        if (changed == 0) return BadRequest("Invalid order transition.");
+        await transaction.CommitAsync();
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Cancel(int id)
+    {
+        var order = await _db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id);
+        if (order == null) return NotFound();
+        if (order.Status != OrderStatus.Paid && order.Status != OrderStatus.InProduction)
+            return BadRequest("Only paid orders that have not shipped can be cancelled.");
+        if (string.IsNullOrEmpty(order.StripePaymentIntentId)) return BadRequest("Order has no payment to refund.");
+        string refundId;
+        try
+        {
+            var refund = await CreateRefundAsync(order);
+            if (refund.Status is "failed" or "canceled") return StatusCode(502, "Refund failed; order not cancelled.");
+            refundId = refund.Id;
+        }
+        catch (StripeException)
+        {
+            return StatusCode(502, "Refund failed; order not cancelled.");
+        }
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var changed = await _db.Orders.Where(o => o.Id == id && (o.Status == OrderStatus.Paid || o.Status == OrderStatus.InProduction))
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.Cancelled)
+                .SetProperty(o => o.CancelledAtUtc, DateTime.UtcNow)
+                .SetProperty(o => o.StripeRefundId, refundId));
+        if (changed == 1)
+        {
+            await MirrorRequestStatus(id, QuoteStatus.Cancelled);
+            _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "Cancellation" });
+        }
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return RedirectToAction(nameof(Index));
+    }
+
+    private Task MirrorRequestStatus(int orderId, QuoteStatus status) =>
+        _db.PrintRequests.Where(r => _db.Orders.Any(o => o.Id == orderId && o.PrintRequestId == r.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, status));
+
+    protected virtual Task<Refund> CreateRefundAsync(Order order) =>
+        new RefundService().CreateAsync(new RefundCreateOptions { PaymentIntent = order.StripePaymentIntentId },
+            new RequestOptions { IdempotencyKey = $"order-refund-{order.Id}" });
+
+    // Import this file into Stamps.com (Mail/Batch import) to print labels for orders awaiting shipment.
+    [HttpGet]
+    public async Task<IActionResult> ExportShipments()
+    {
+        var orders = await _db.Orders.AsNoTracking().Include(o => o.Items)
+            .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.InProduction)
+            .OrderBy(o => o.Id).ToListAsync();
+        var sb = new StringBuilder("OrderID,Name,Address1,Address2,City,State,Zip,Country,Email,Items\r\n");
+        foreach (var o in orders)
+        {
+            string a1 = "", a2 = "", city = "", state = "", zip = "", country = "US";
+            if (!string.IsNullOrEmpty(o.ShippingAddress))
+            {
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(o.ShippingAddress);
+                    string Get(string n) => doc.RootElement.TryGetProperty(n, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";
+                    a1 = Get("line1"); a2 = Get("line2"); city = Get("city"); state = Get("state"); zip = Get("postal_code"); country = Get("country");
+                }
+                catch (System.Text.Json.JsonException) { }
+            }
+            var items = string.Join("; ", o.Items.Select(i => $"{i.Quantity}x {i.Name}"));
+            sb.AppendLine(string.Join(",", new[] { o.Id.ToString(), o.ShippingName, a1, a2, city, state, zip, country, o.CustomerEmail, items }.Select(Csv)));
+        }
+        return File(Encoding.UTF8.GetBytes(sb.ToString()), "text/csv", "shipments.csv");
+    }
+
+    // Prefixing risky leading characters prevents spreadsheet formula injection from customer-supplied text.
+    private static string Csv(string? v)
+    {
+        v ??= "";
+        if (v.Length > 0 && "=+-@\t\r".Contains(v[0])) v = "'" + v;
+        return "\"" + v.Replace("\"", "\"\"") + "\"";
     }
 
     [HttpPost, ValidateAntiForgeryToken]

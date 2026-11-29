@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ThreeDPrintStore.Models;
 
-public enum OrderStatus { PendingPayment, Paid, InProduction, Shipped }
+public enum OrderStatus { PendingPayment, Paid, InProduction, Shipped, Delivered, Cancelled }
 
 public class Order
 {
@@ -28,6 +28,12 @@ public class Order
     [MaxLength(100)] public string? SocialHandle { get; set; }
     [MaxLength(500)] public string? SponsorMessage { get; set; }
     [MaxLength(255)] public string? TrackingNumber { get; set; }
+    [MaxLength(20)] public string? ShippingCarrier { get; set; }
+    public int? PrintRequestId { get; set; }
+    public DateTime? ShippedAtUtc { get; set; }
+    public DateTime? DeliveredAtUtc { get; set; }
+    public DateTime? CancelledAtUtc { get; set; }
+    [MaxLength(255)] public string? StripeRefundId { get; set; }
     public List<OrderItem> Items { get; set; } = new();
     public List<OrderNotification> Notifications { get; set; } = new();
     public List<CheckoutSubmission> CheckoutSubmissions { get; set; } = new();
@@ -62,4 +68,21 @@ public class OrderNotification
     public DateTime? NextAttemptAtUtc { get; set; }
     public int Attempts { get; set; }
     [MaxLength(500)] public string? LastError { get; set; }
+}
+
+public static class Carriers
+{
+    public static readonly string[] All = { "USPS", "UPS" };
+
+    public static string? TrackingUrl(string? carrier, string? number)
+    {
+        if (string.IsNullOrWhiteSpace(number)) return null;
+        var n = Uri.EscapeDataString(number);
+        return carrier switch
+        {
+            "USPS" => $"https://tools.usps.com/go/TrackConfirmAction?tLabels={n}",
+            "UPS" => $"https://www.ups.com/track?tracknum={n}",
+            _ => null
+        };
+    }
 }

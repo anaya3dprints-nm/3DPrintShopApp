@@ -17,7 +17,7 @@ public class StripeIsolationCollection { }
 public class QuotePaymentTests
 {
     [Fact]
-    public async Task Admin_can_create_and_view_a_quote_but_cannot_send_or_pay_it()
+    public async Task Admin_can_quote_send_and_customer_can_pay_via_a_single_order()
     {
         using var factory = new StoreFactory();
         using var client = factory.CreateStoreClient();
@@ -56,40 +56,33 @@ public class QuotePaymentTests
         Assert.Equal(HttpStatusCode.OK, details.StatusCode);
         var detailsHtml = await details.Content.ReadAsStringAsync();
         Assert.Contains("Generated Quote Breakdown", detailsHtml);
-        Assert.Contains("Quote payment and payment-link emails are temporarily unavailable", detailsHtml);
-        Assert.DoesNotContain("Send Quote to Customer", detailsHtml);
-
-        int quoteId;
-        using (var scope = factory.Services.CreateScope())
-        {
-            var request = await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
-                .PrintRequests.Include(r => r.Quote).SingleAsync();
-            Assert.Equal(QuoteStatus.PendingReview, request.Status);
-            Assert.NotNull(request.Quote);
-            Assert.Equal(20.50m, request.Quote.FinalTotalPrice);
-            quoteId = request.Quote.Id;
-        }
+        Assert.Contains("Send Quote to Customer", detailsHtml);
 
         var withoutCsrf = await client.PostAsync("/Quote/SendEmailQuote", new FormUrlEncodedContent(
             new Dictionary<string, string> { ["requestId"] = requestId.ToString(CultureInfo.InvariantCulture) }));
         Assert.Equal(HttpStatusCode.BadRequest, withoutCsrf.StatusCode);
-        var sent = await client.PostAsync("/Quote/SendEmailQuote", HttpTestHelpers.Form(token,
-            ("requestId", requestId.ToString(CultureInfo.InvariantCulture))));
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, sent.StatusCode);
-        Assert.Equal(0, factory.EmailService.QuoteEmailsSent);
+        for (var i = 0; i < 2; i++)
+        {
+            var sent = await client.PostAsync("/Quote/SendEmailQuote", HttpTestHelpers.Form(token,
+                ("requestId", requestId.ToString(CultureInfo.InvariantCulture))));
+            Assert.Equal(HttpStatusCode.Redirect, sent.StatusCode);
+        }
+        Assert.Equal(2, factory.EmailService.QuoteEmailsSent);
 
+        string orderToken;
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var request = await db.PrintRequests.SingleAsync();
-            Assert.Equal(QuoteStatus.PendingReview, request.Status);
-            request.Status = QuoteStatus.QuoteSent;
-            await db.SaveChangesAsync();
+            Assert.Equal(QuoteStatus.QuoteSent, (await db.PrintRequests.SingleAsync()).Status);
+            var order = await db.Orders.Include(o => o.Items).SingleAsync();
+            Assert.Equal(requestId, order.PrintRequestId);
+            Assert.Equal(2050, order.SubtotalCents);
+            Assert.Equal(895, order.ShippingCents);
+            Assert.Equal(2945, order.TotalCents);
+            Assert.Equal(OrderStatus.PendingPayment, order.Status);
+            orderToken = order.CheckoutToken;
         }
 
-        var protector = factory.Services.GetRequiredService<IDataProtectionProvider>()
-            .CreateProtector("Quote.Payment.v1").ToTimeLimitedDataProtector();
-        var paymentToken = protector.Protect(quoteId.ToString(CultureInfo.InvariantCulture), TimeSpan.FromDays(1));
         using var anonymous = factory.CreateStoreClient();
         var oldStripeClient = Stripe.StripeConfiguration.StripeClient;
         using var handler = new FakeStripeHandler();
@@ -98,22 +91,17 @@ public class QuotePaymentTests
         {
             Stripe.StripeConfiguration.StripeClient = new Stripe.StripeClient(
                 "sk_test_offline", httpClient: new Stripe.SystemNetHttpClient(fakeHttp, maxNetworkRetries: 0));
-            var payment = await anonymous.GetAsync($"/Quote/PayQuote?token={Uri.EscapeDataString(paymentToken)}");
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, payment.StatusCode);
-            Assert.Null(payment.Headers.Location);
+            Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync("/Quote/PayQuote?token=bad")).StatusCode);
+            var payment = await anonymous.GetAsync($"/Quote/PayQuote?token={orderToken}");
+            Assert.Equal(HttpStatusCode.Redirect, payment.StatusCode);
+            Assert.Equal("https://checkout.example/session", payment.Headers.Location?.ToString());
             Assert.True(payment.Headers.CacheControl?.NoStore);
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await anonymous.GetAsync("/Quote/PayQuote")).StatusCode);
-            Assert.Equal(0, handler.RequestCount);
         }
         finally { Stripe.StripeConfiguration.StripeClient = oldStripeClient; }
 
         using var finalScope = factory.Services.CreateScope();
-        var finalRequest = await finalScope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
-            .PrintRequests.Include(r => r.Quote).SingleAsync();
-        Assert.Equal(QuoteStatus.QuoteSent, finalRequest.Status);
-        Assert.Equal(20.50m, finalRequest.Quote!.FinalTotalPrice);
-        Assert.Null(finalRequest.Quote.StripePaymentIntentId);
-        Assert.Equal(0, factory.EmailService.QuoteEmailsSent);
+        var finalOrder = await finalScope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Orders.SingleAsync();
+        Assert.Equal("cs_test_offline", finalOrder.StripeSessionId);
     }
 
     private sealed class FakeStripeHandler : HttpMessageHandler
