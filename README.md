@@ -20,9 +20,12 @@ customer uploads.
   `EmailSettings__SenderEmail`. Configure `EmailSettings__Host` and
   `EmailSettings__Port` for the SMTP provider.
 - Set `Store__PublicOrigin` to the canonical HTTPS origin of the site, without a
-  path. Configure a real HTTPS endpoint and a restrictive `AllowedHosts` value.
-  Configure any reverse proxy to terminate TLS and handle forwarded headers
-  safely; do not trust forwarded headers from arbitrary clients.
+  path for custom-quote payment links. Cart Stripe Checkout return URLs use the
+  current request host and scheme. Configure a real HTTPS endpoint and a
+  restrictive `AllowedHosts` value. Behind Azure or another reverse proxy,
+  configure trusted forwarded headers so `Request.Scheme` and `Request.Host`
+  reflect the public HTTPS address; do not trust forwarded headers from
+  arbitrary clients.
 - Configure `Admin__Username` and `Admin__PasswordHash` using a secret manager.
   There is no default admin login. On an interactive terminal generate a hash
   with `dotnet run --project ThreeDPrintStore --no-launch-profile -- --generate-admin-password-hash`;

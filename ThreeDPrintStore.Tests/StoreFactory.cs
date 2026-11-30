@@ -4,11 +4,13 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Hosting;
+using Stripe;
 using Stripe.Checkout;
 using ThreeDPrintStore.Controllers;
 using ThreeDPrintStore.Data;
@@ -27,9 +29,12 @@ public sealed class StoreFactory : WebApplicationFactory<CartController>
     public const string Username = "test-admin";
     public const string Password = "test-only-password";
     private readonly string _dataDirectory = Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N"));
+    public string EnvironmentName { get; set; } = "Development";
     public List<SessionCreateOptions> CheckoutRequests { get; } = new();
+    public List<string> CheckoutIdempotencyKeys { get; } = new();
     public bool UseStripeTransport { get; set; }
     public bool HoldFirstCartGet { get; set; }
+    public Exception? CheckoutFailure { get; set; }
     public TaskCompletionSource FirstCartGetEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource ReleaseFirstCartGet { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _heldCartGet;
@@ -38,7 +43,7 @@ public sealed class StoreFactory : WebApplicationFactory<CartController>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         Directory.CreateDirectory(_dataDirectory);
-        builder.UseEnvironment("Development");
+        builder.UseEnvironment(EnvironmentName);
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:DefaultConnection"] = $"Data Source={Path.Combine(_dataDirectory, "store.db")};Pooling=False",
@@ -59,7 +64,6 @@ public sealed class StoreFactory : WebApplicationFactory<CartController>
             services.Replace(ServiceDescriptor.Transient<CartController>(provider =>
                 new FakeCartController(
                     provider.GetRequiredService<ApplicationDbContext>(),
-                    provider.GetRequiredService<IConfiguration>(),
                     provider.GetRequiredService<IWebHostEnvironment>(),
                     provider.GetRequiredService<ILogger<CartController>>(), this)));
         });
@@ -84,9 +88,9 @@ public sealed class StoreFactory : WebApplicationFactory<CartController>
         };
     }
 
-    public HttpClient CreateStoreClient() => CreateClient(new WebApplicationFactoryClientOptions
+    public HttpClient CreateStoreClient(string baseAddress = "https://localhost") => CreateClient(new WebApplicationFactoryClientOptions
     {
-        BaseAddress = new Uri("https://localhost"),
+        BaseAddress = new Uri(baseAddress),
         AllowAutoRedirect = false,
         HandleCookies = true
     });
@@ -107,37 +111,83 @@ public sealed class StoreFactory : WebApplicationFactory<CartController>
     public sealed class RecordingEmailService : IEmailService
     {
         public int QuoteEmailsSent { get; private set; }
+        public Exception? QuoteEmailFailure { get; set; }
+        public Exception? OrderStatusEmailFailure { get; set; }
+        public List<(int OrderId, OrderStatus Status)> OrderStatusEmails { get; } = new();
         public Task SendEmailAsync(PrintRequest request, PrintQuote quote, string stripeCheckoutUrl)
         {
+            if (QuoteEmailFailure is { } exception) throw exception;
             QuoteEmailsSent++;
             return Task.CompletedTask;
         }
         public Task SendSubmissionConfirmationAsync(PrintRequest request) => Task.CompletedTask;
-        public Task SendOrderStatusNotificationAsync(Order order) => Task.CompletedTask;
+        public Task SendOrderStatusNotificationAsync(Order order, OrderStatus status)
+        {
+            if (OrderStatusEmailFailure is { } exception) throw exception;
+            OrderStatusEmails.Add((order.Id, status));
+            return Task.CompletedTask;
+        }
     }
 
-    private sealed class FakeCartController(
-        ApplicationDbContext db, IConfiguration configuration, IWebHostEnvironment environment,
-        ILogger<CartController> logger, StoreFactory factory)
-        : CartController(db, configuration, environment, logger)
+    private sealed class FakeCartController : CartController
     {
-        protected override Task<Session> CreateSessionAsync(SessionCreateOptions options, int orderId)
+        private readonly ApplicationDbContext _db;
+        private readonly StoreFactory _factory;
+
+        public FakeCartController(
+            ApplicationDbContext db, IWebHostEnvironment environment,
+            ILogger<CartController> logger, StoreFactory factory)
+            : base(db, environment, logger)
         {
-            if (factory.UseStripeTransport) return base.CreateSessionAsync(options, orderId);
-            lock (factory.CheckoutRequests) factory.CheckoutRequests.Add(options);
+            _db = db;
+            _factory = factory;
+        }
+
+        protected override Task<Session> CreateSessionAsync(SessionCreateOptions options, string idempotencyKey)
+        {
+            lock (_factory.CheckoutIdempotencyKeys) _factory.CheckoutIdempotencyKeys.Add(idempotencyKey);
+            if (_factory.CheckoutFailure is { } exception) throw exception;
+            if (_factory.UseStripeTransport) return base.CreateSessionAsync(options, idempotencyKey);
+            int sessionNumber;
+            lock (_factory.CheckoutRequests)
+            {
+                _factory.CheckoutRequests.Add(options);
+                sessionNumber = _factory.CheckoutRequests.Count;
+            }
             return Task.FromResult(new Session
             {
-                Id = $"cs_test_{orderId}", Url = "https://checkout.example/session",
+                Id = $"cs_test_{sessionNumber}", Url = "https://checkout.example/session",
                 Status = "open", PaymentStatus = "unpaid"
             });
         }
 
         protected override Task<Session> GetSessionAsync(string sessionId) =>
-            factory.UseStripeTransport ? base.GetSessionAsync(sessionId) :
+            _factory.UseStripeTransport ? base.GetSessionAsync(sessionId) :
             Task.FromResult(new Session
             {
                 Id = sessionId, Url = "https://checkout.example/session", Status = "open", PaymentStatus = "unpaid"
             });
+
+        protected override async Task<Session> GetConfirmationSessionAsync(string sessionId)
+        {
+            var order = await _db.Orders.AsNoTracking().SingleOrDefaultAsync(o => o.StripeSessionId == sessionId);
+            return order == null
+                ? new Session { Id = sessionId, Status = "open", PaymentStatus = "unpaid" }
+                : new Session
+                {
+                    Id = sessionId,
+                    Status = "complete",
+                    PaymentStatus = "paid",
+                    Mode = "payment",
+                    Currency = order.Currency,
+                    AmountTotal = order.TotalCents,
+                    Metadata = new Dictionary<string, string>
+                    {
+                        ["order_id"] = order.Id.ToString(),
+                        ["order_token"] = order.CheckoutToken
+                    }
+                };
+        }
     }
 }
 

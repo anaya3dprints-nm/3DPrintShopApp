@@ -68,7 +68,8 @@ public class CartTests
         Assert.Equal(addon ? 2 : 1, stripe.LineItems.Count);
         if (addon) Assert.Equal(500, stripe.LineItems[1].PriceData.UnitAmount);
         Assert.Equal(shipping, stripe.ShippingOptions[0].ShippingRateData.FixedAmount.Amount);
-        Assert.StartsWith("https://shop.example/", stripe.SuccessUrl);
+        Assert.Equal("https://localhost/Cart/Success?session_id={CHECKOUT_SESSION_ID}", stripe.SuccessUrl);
+        Assert.Equal("https://localhost/Cart/Cancel", stripe.CancelUrl);
         using var scope = factory.Services.CreateScope();
         var order = await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Orders.Include(o => o.Items).SingleAsync();
         Assert.Equal(subtotal, order.SubtotalCents);
@@ -77,5 +78,37 @@ public class CartTests
         Assert.Equal(addon, order.PremiumCacheDrop);
         Assert.Equal(addon ? "Sponsor" : null, order.SponsorName);
         Assert.Equal(500, Assert.Single(order.Items).UnitPriceCents);
+    }
+
+    [Fact]
+    public async Task Checkout_uses_current_request_host_for_stripe_redirects()
+    {
+        using var factory = new StoreFactory();
+        using var client = factory.CreateStoreClient("https://3dprint-shop-1234.app.github.dev");
+        factory.InitializeDatabase();
+        var token = await HttpTestHelpers.AntiforgeryToken(client, "/Cart/Index");
+        await client.PostAsync("/Cart/AddAjax", HttpTestHelpers.Form(token, ("productId", "1")));
+        var cartHtml = await client.GetStringAsync("/Cart/Index");
+
+        static string Field(string html, string name)
+        {
+            var match = Regex.Match(html, $"name=\"{name}\"[^>]*value=\"([^\"]+)\"");
+            Assert.True(match.Success, $"Missing {name} field");
+            return WebUtility.HtmlDecode(match.Groups[1].Value);
+        }
+
+        var response = await client.PostAsync("/Cart/Checkout", HttpTestHelpers.Form(token,
+            ("includeCacheDrop", "false"),
+            ("checkoutAttempt", Field(cartHtml, "checkoutAttempt")),
+            ("cartBinding", Field(cartHtml, "cartBinding"))));
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var stripe = Assert.Single(factory.CheckoutRequests);
+        Assert.Equal("https://3dprint-shop-1234.app.github.dev/Cart/Success?session_id={CHECKOUT_SESSION_ID}", stripe.SuccessUrl);
+        Assert.Equal("https://3dprint-shop-1234.app.github.dev/Cart/Cancel", stripe.CancelUrl);
+
+        var cancel = await client.GetAsync("/Cart/Cancel");
+        Assert.Equal(HttpStatusCode.Redirect, cancel.StatusCode);
+        Assert.Equal("/Cart/Index", cancel.Headers.Location?.OriginalString);
     }
 }

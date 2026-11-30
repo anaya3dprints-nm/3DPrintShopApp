@@ -199,7 +199,7 @@ public class DuplicateCheckoutTests
     }
 
     [Fact]
-    public async Task Lost_stripe_response_retries_same_order_and_same_idempotency_key()
+    public async Task Lost_stripe_response_retries_same_order_with_same_idempotency_key()
     {
         using var stripe = new FakeStripe { LoseFirstCreateResponse = true };
         using var factory = stripe.Factory();
@@ -214,8 +214,136 @@ public class DuplicateCheckoutTests
         Assert.Equal(stripe.CreateBodies.First(), stripe.CreateBodies.Last());
         using var scope = factory.Services.CreateScope();
         var order = await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Orders.SingleAsync();
-        Assert.Equal($"cart-order-{order.Id}", stripe.CreatedKeys.First());
+        Assert.Equal(order.CheckoutToken, stripe.CreatedKeys.First());
         Assert.Equal("cs_test_1", order.StripeSessionId);
+    }
+
+    [Fact]
+    public async Task Checkout_exception_message_is_returned_in_development()
+    {
+        using var stripe = new FakeStripe();
+        using var factory = stripe.Factory();
+        factory.CheckoutFailure = new InvalidOperationException("Stripe test failure detail");
+        using var client = factory.CreateStoreClient();
+        factory.InitializeDatabase();
+        var (csrf, attempt) = await PrepareCart(client);
+
+        var response = await Checkout(client, csrf, attempt);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("Checkout failed: Stripe test failure detail", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Checkout_success_displays_verified_order_summary()
+    {
+        using var factory = new StoreFactory();
+        using var client = factory.CreateStoreClient();
+        factory.InitializeDatabase();
+        var (csrf, attempt) = await PrepareCart(client);
+        Assert.Equal(HttpStatusCode.Redirect, (await Checkout(client, csrf, attempt)).StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var order = await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Orders.Include(o => o.Items).SingleAsync();
+        var response = await client.GetAsync($"/Cart/Success?session_id={order.StripeSessionId}");
+
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains($"#{order.Id}", html);
+        Assert.Contains(order.Items[0].Name, html);
+        Assert.Contains("Payment is confirmed", html);
+    }
+
+    [Fact]
+    public async Task Unresolved_checkout_mismatch_identifies_fields_in_development()
+    {
+        using var stripe = new FakeStripe();
+        using var factory = stripe.Factory();
+        factory.CheckoutFailure = new InvalidOperationException("Stripe test failure detail");
+        using var client = factory.CreateStoreClient();
+        factory.InitializeDatabase();
+        var (csrf, attempt) = await PrepareCart(client);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Checkout(client, csrf, attempt)).StatusCode);
+
+        var (freshCsrf, freshAttempt) = await ReadForm(client);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/Cart/AddAjax",
+            HttpTestHelpers.Form(freshCsrf, ("productId", "2")))).StatusCode);
+        var (_, changedAttempt) = await ReadForm(client);
+
+        var response = await Checkout(client, freshCsrf, changedAttempt);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var message = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Mismatched fields:", message);
+        Assert.Contains("Items", message);
+        Assert.Contains("SubtotalCents", message);
+    }
+
+    [Fact]
+    public async Task Stale_unresolved_checkout_is_cancelled_and_replaced_in_development()
+    {
+        using var factory = new StoreFactory();
+        factory.CheckoutFailure = new InvalidOperationException("Stripe test failure detail");
+        using var client = factory.CreateStoreClient();
+        factory.InitializeDatabase();
+        var (csrf, attempt) = await PrepareCart(client);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Checkout(client, csrf, attempt)).StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var order = await db.Orders.SingleAsync();
+            order.CreatedAtUtc = DateTime.UtcNow.AddMinutes(-6);
+            await db.SaveChangesAsync();
+        }
+
+        factory.CheckoutFailure = null;
+        await client.PostAsync("/Cart/AddAjax", HttpTestHelpers.Form(csrf, ("productId", "2")));
+        var (freshCsrf, freshAttempt) = await ReadForm(client);
+
+        var recoveredCheckout = await Checkout(client, freshCsrf, freshAttempt);
+        Assert.True(recoveredCheckout.StatusCode == HttpStatusCode.Redirect,
+            $"Expected a redirect, got {(int)recoveredCheckout.StatusCode}: {await recoveredCheckout.Content.ReadAsStringAsync()}");
+        using var resultScope = factory.Services.CreateScope();
+        var resultDb = resultScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var orders = await resultDb.Orders.OrderBy(o => o.Id).ToListAsync();
+        Assert.Equal(new[] { OrderStatus.Cancelled, OrderStatus.PendingPayment }, orders.Select(o => o.Status));
+        Assert.Null(orders[0].ActiveCartKey);
+        Assert.NotNull(orders[0].CancelledAtUtc);
+        Assert.Equal(orders.Select(o => o.CheckoutToken), factory.CheckoutIdempotencyKeys);
+        Assert.Equal(2, factory.CheckoutIdempotencyKeys.Distinct().Count());
+        Assert.Single(await resultDb.CheckoutSubmissions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Stale_unresolved_checkout_is_not_cancelled_outside_development()
+    {
+        using var factory = new StoreFactory { EnvironmentName = "Production" };
+        factory.CheckoutFailure = new InvalidOperationException("Stripe test failure detail");
+        using var client = factory.CreateStoreClient();
+        factory.InitializeDatabase();
+        var (csrf, attempt) = await PrepareCart(client);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Checkout(client, csrf, attempt)).StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var order = await db.Orders.SingleAsync();
+            order.CreatedAtUtc = DateTime.UtcNow.AddMinutes(-6);
+            await db.SaveChangesAsync();
+        }
+
+        await client.PostAsync("/Cart/AddAjax", HttpTestHelpers.Form(csrf, ("productId", "2")));
+        var (freshCsrf, freshAttempt) = await ReadForm(client);
+
+        Assert.Equal(HttpStatusCode.Conflict, (await Checkout(client, freshCsrf, freshAttempt)).StatusCode);
+        using var resultScope = factory.Services.CreateScope();
+        var resultDb = resultScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var orderResult = await resultDb.Orders.SingleAsync();
+        Assert.Equal(OrderStatus.PendingPayment, orderResult.Status);
+        Assert.NotNull(orderResult.ActiveCartKey);
+        Assert.Single(await resultDb.CheckoutSubmissions.ToListAsync());
     }
 
     [Fact]

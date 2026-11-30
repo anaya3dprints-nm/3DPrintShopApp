@@ -3,10 +3,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Stripe;
 using ThreeDPrintStore.Data;
 using ThreeDPrintStore.Models;
+using ThreeDPrintStore.Services;
 using Xunit;
 
 namespace ThreeDPrintStore.Tests;
@@ -77,6 +79,14 @@ public class WebhookTests
             Assert.Equal("pi_test_1", order.StripePaymentIntentId);
             Assert.Equal("buyer@example.com", order.CustomerEmail);
             Assert.Single(await db.OrderNotifications.ToListAsync());
+            var webhookEvent = await db.StripeWebhookEvents.SingleAsync();
+            Assert.Equal("Processed", webhookEvent.Status);
+            Assert.Equal("cs_test_1", webhookEvent.SessionId);
+            Assert.Equal("pi_test_1", webhookEvent.PaymentIntentId);
+            var confirmation = await db.OrderNotifications.SingleAsync();
+            var sender = scope.ServiceProvider.GetRequiredService<OrderNotificationService>();
+            Assert.True((await sender.SendAsync(confirmation.Id)).Sent);
+            Assert.Equal((id, OrderStatus.Paid), Assert.Single(factory.EmailService.OrderStatusEmails));
             order.Status = OrderStatus.Shipped;
             await db.SaveChangesAsync();
         }

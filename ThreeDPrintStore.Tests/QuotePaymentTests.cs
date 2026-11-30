@@ -17,6 +17,64 @@ public class StripeIsolationCollection { }
 public class QuotePaymentTests
 {
     [Fact]
+    public async Task Quote_email_failure_shows_exception_and_smtp_configuration_in_development()
+    {
+        using var factory = new StoreFactory();
+        factory.EmailService.QuoteEmailFailure = new InvalidOperationException("SMTP authentication rejected.");
+        using var client = factory.CreateStoreClient();
+        factory.InitializeDatabase();
+
+        int requestId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var request = new PrintRequest
+            {
+                CustomerName = "Buyer",
+                CustomerEmail = "buyer@example.com",
+                ProjectDescription = "Custom model",
+                RequestedColorsCount = 1,
+                Status = QuoteStatus.PendingReview,
+                Quote = new PrintQuote
+                {
+                    FilamentGrams = 100,
+                    EstimatedPrintHours = 2,
+                    ColorCount = 1,
+                    MaterialCostPerGram = 0.05m,
+                    MaterialSubtotal = 5,
+                    LaborMachineSubtotal = 10,
+                    MultiColorSurcharge = 0,
+                    BaseHandlingFee = 3,
+                    FinalTotalPrice = 18
+                }
+            };
+            db.PrintRequests.Add(request);
+            await db.SaveChangesAsync();
+            requestId = request.Id;
+        }
+
+        var loginToken = await HttpTestHelpers.AntiforgeryToken(client, "/Account/Login");
+        await client.PostAsync("/Account/Login", HttpTestHelpers.Form(loginToken,
+            ("Username", StoreFactory.Username), ("Password", StoreFactory.Password)));
+        var token = await HttpTestHelpers.AntiforgeryToken(client, $"/Quote/Details/{requestId}");
+
+        var response = await client.PostAsync("/Quote/SendEmailQuote", HttpTestHelpers.Form(token,
+            ("requestId", requestId.ToString(CultureInfo.InvariantCulture))));
+        var details = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Contains("SMTP authentication rejected.", details);
+        Assert.Contains("System.InvalidOperationException", details);
+        Assert.Contains("Effective SMTP settings", details);
+        Assert.Contains("Host:", details);
+        Assert.Contains("Port:", details);
+        Assert.Contains("Username:", details);
+        Assert.Contains("Password:", details);
+        Assert.Contains("SenderEmail:", details);
+        Assert.DoesNotContain(StoreFactory.Password, details);
+    }
+
+    [Fact]
     public async Task Admin_can_quote_send_and_customer_can_pay_via_a_single_order()
     {
         using var factory = new StoreFactory();
