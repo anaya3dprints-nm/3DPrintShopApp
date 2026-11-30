@@ -13,14 +13,53 @@ namespace ThreeDPrintStore.Controllers;
 public class OrderController : Controller
 {
     private readonly ApplicationDbContext _db;
-    private readonly IConfiguration _configuration;
-    private readonly IEmailService _emailService;
-    public OrderController(ApplicationDbContext db, IConfiguration configuration, IEmailService emailService) 
-        => (_db, _configuration, _emailService) = (db, configuration, emailService);
+    private readonly OrderNotificationService _notificationService;
+    public OrderController(ApplicationDbContext db, OrderNotificationService notificationService)
+        => (_db, _notificationService) = (db, notificationService);
 
     [HttpGet]
-    public async Task<IActionResult> Index() => View(await _db.Orders.AsNoTracking().Include(o => o.Items)
-        .Include(o => o.Notifications).OrderByDescending(o => o.CreatedAtUtc).ToListAsync());
+    public async Task<IActionResult> Index(int? orderNumber, string? customerEmail, OrderStatus? status, string? sort = "newest", int page = 1)
+    {
+        const int pageSize = 50;
+        var orders = _db.Orders.AsNoTracking();
+        if (orderNumber.HasValue) orders = orders.Where(o => o.Id == orderNumber.Value);
+        if (!string.IsNullOrWhiteSpace(customerEmail))
+        {
+            customerEmail = customerEmail.Trim();
+            orders = orders.Where(o => o.CustomerEmail != null && o.CustomerEmail.Contains(customerEmail));
+        }
+        if (status.HasValue) orders = orders.Where(o => o.Status == status.Value);
+
+        var count = await orders.CountAsync();
+        var pageCount = (int)Math.Ceiling(count / (double)pageSize);
+        page = Math.Clamp(page, 1, Math.Max(pageCount, 1));
+        var sortOrder = string.Equals(sort, "oldest", StringComparison.OrdinalIgnoreCase) ? "oldest" : "newest";
+        var ordered = sortOrder == "oldest"
+            ? orders.OrderBy(o => o.CreatedAtUtc).ThenBy(o => o.Id)
+            : orders.OrderByDescending(o => o.CreatedAtUtc).ThenByDescending(o => o.Id);
+        var rows = await ordered.Skip((page - 1) * pageSize).Take(pageSize)
+            .Include(o => o.Items).Include(o => o.Notifications).ToListAsync();
+
+        var model = new OrderDashboardViewModel
+        {
+            Orders = rows,
+            TotalOrders = await _db.Orders.CountAsync(),
+            RevenueCents = await _db.Orders
+                .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.Processing ||
+                            o.Status == OrderStatus.Shipped || o.Status == OrderStatus.Completed)
+                .SumAsync(o => (long?)o.TotalCents) ?? 0,
+            PendingOrders = await _db.Orders.CountAsync(o => o.Status == OrderStatus.PendingPayment),
+            ProcessingOrders = await _db.Orders.CountAsync(o => o.Status == OrderStatus.Processing),
+            ShippedOrders = await _db.Orders.CountAsync(o => o.Status == OrderStatus.Shipped),
+            OrderNumber = orderNumber,
+            CustomerEmail = customerEmail,
+            Status = status,
+            Sort = sortOrder,
+            Page = page,
+            PageCount = pageCount
+        };
+        return View(model);
+    }
 
     [HttpGet]
     public async Task<IActionResult> Details(int id)
@@ -40,19 +79,36 @@ public class OrderController : Controller
 
         // Validate tracking info for Shipped status
         trackingNumber = trackingNumber?.Trim();
+        carrier = carrier?.Trim();
         if (newStatus == OrderStatus.Shipped)
         {
-            if (carrier == null || !Carriers.All.Contains(carrier))
-                return BadRequest("A valid carrier is required for shipped orders.");
+            if (string.IsNullOrWhiteSpace(carrier) || carrier.Length > 20)
+                return BadRequest("A carrier of at most 20 characters is required for shipped orders.");
             if (string.IsNullOrEmpty(trackingNumber) || trackingNumber.Length > 255)
                 return BadRequest("A tracking number of at most 255 characters is required.");
         }
 
         // Validate status transition
+        var statusChanged = order.Status != newStatus;
+        if (!statusChanged)
+        {
+            if (newStatus == OrderStatus.Shipped)
+            {
+                order.TrackingNumber = trackingNumber;
+                order.ShippingCarrier = carrier;
+                order.ShippedAtUtc ??= DateTime.UtcNow;
+                order.UpdatedAtUtc = DateTime.UtcNow;
+                await _db.SaveChangesAsync();
+            }
+            TempData["NotificationAlertType"] = "info";
+            TempData["NotificationAlertMessage"] = "No status change was made; no email was sent.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
         if (!IsValidTransition(order.Status, newStatus))
             return BadRequest($"Cannot transition from {order.Status} to {newStatus}.");
 
         await using var transaction = await _db.Database.BeginTransactionAsync();
+        OrderNotification? notification = null;
 
         // Update order status and timestamp
         order.Status = newStatus;
@@ -74,25 +130,35 @@ public class OrderController : Controller
                         .SetProperty(p => p.LastUpdatedUtc, DateTime.UtcNow));
             }
 
-            _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "StatusNotification" });
+            notification = CreateStatusNotification(id, newStatus);
+            _db.OrderNotifications.Add(notification);
         }
         else if (newStatus == OrderStatus.Shipped)
         {
             order.TrackingNumber = trackingNumber;
             order.ShippingCarrier = carrier;
-            order.ShippedAtUtc = DateTime.UtcNow;
-            _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "StatusNotification" });
+            order.ShippedAtUtc ??= DateTime.UtcNow;
+            notification = CreateStatusNotification(id, newStatus);
+            _db.OrderNotifications.Add(notification);
+        }
+        else if (newStatus == OrderStatus.Processing)
+        {
+            notification = CreateStatusNotification(id, newStatus);
+            _db.OrderNotifications.Add(notification);
         }
         else if (newStatus == OrderStatus.Completed)
         {
             order.DeliveredAtUtc = DateTime.UtcNow;
-            _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "StatusNotification" });
+            notification = CreateStatusNotification(id, newStatus);
+            _db.OrderNotifications.Add(notification);
         }
         else if (newStatus == OrderStatus.Cancelled || newStatus == OrderStatus.Refunded)
         {
             order.CancelledAtUtc = DateTime.UtcNow;
             if (newStatus == OrderStatus.Refunded)
                 order.RefundedAtUtc = DateTime.UtcNow;
+            notification = CreateStatusNotification(id, newStatus);
+            _db.OrderNotifications.Add(notification);
         }
 
         // Mirror status to PrintRequest if applicable
@@ -113,7 +179,9 @@ public class OrderController : Controller
         _db.Orders.Update(order);
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
-        return RedirectToAction(nameof(Index));
+        if (notification != null)
+            await SetNotificationFeedback(notification.Id);
+        return RedirectToAction(nameof(Details), new { id });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -165,11 +233,16 @@ public class OrderController : Controller
         if (changed == 1)
         {
             await MirrorRequestStatus(id, QuoteStatus.Cancelled);
-            _db.OrderNotifications.Add(new OrderNotification { OrderId = id, Kind = "Cancellation" });
+            _db.OrderNotifications.Add(CreateStatusNotification(id, OrderStatus.Cancelled));
         }
         await _db.SaveChangesAsync();
         await transaction.CommitAsync();
-        return RedirectToAction(nameof(Index));
+        var notificationId = await _db.OrderNotifications.AsNoTracking()
+            .Where(n => n.OrderId == id && n.Kind == $"Status:{OrderStatus.Cancelled}")
+            .Select(n => (int?)n.Id).SingleOrDefaultAsync();
+        if (notificationId.HasValue)
+            await SetNotificationFeedback(notificationId.Value);
+        return RedirectToAction(nameof(Details), new { id });
     }
 
     private static bool IsValidTransition(OrderStatus current, OrderStatus next)
@@ -202,6 +275,9 @@ public class OrderController : Controller
     private Task MirrorRequestStatus(int orderId, QuoteStatus status) =>
         _db.PrintRequests.Where(r => _db.Orders.Any(o => o.Id == orderId && o.PrintRequestId == r.Id))
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, status));
+
+    private static OrderNotification CreateStatusNotification(int orderId, OrderStatus status) =>
+        new() { OrderId = orderId, Kind = $"Status:{status}" };
 
     protected virtual Task<Refund> CreateRefundAsync(Order order) =>
         new RefundService().CreateAsync(new RefundCreateOptions { PaymentIntent = order.StripePaymentIntentId },
@@ -245,8 +321,23 @@ public class OrderController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> RetryNotification(int id)
     {
-        if (!await _db.OrderNotifications.AnyAsync(n => n.Id == id)) return NotFound();
-        await new OrderNotificationSender(_db, _configuration, _emailService).SendAsync(id);
-        return RedirectToAction(nameof(Index));
+        var orderId = await _db.OrderNotifications.Where(n => n.Id == id)
+            .Select(n => (int?)n.OrderId).SingleOrDefaultAsync();
+        if (!orderId.HasValue) return NotFound();
+        await _db.OrderNotifications.Where(n => n.Id == id && n.SentAtUtc == null && n.LastError != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.NextAttemptAtUtc, (DateTime?)null));
+        await SetNotificationFeedback(id);
+        return RedirectToAction(nameof(Details), new { id = orderId.Value });
+    }
+
+    private async Task SetNotificationFeedback(int notificationId)
+    {
+        var result = await _notificationService.SendAsync(notificationId);
+        TempData["NotificationAlertType"] = result.Sent ? "success" : result.AlreadySent ? "info" : "warning";
+        TempData["NotificationAlertMessage"] = result.Sent
+            ? "Customer email sent successfully."
+            : result.AlreadySent
+                ? "This status email was already sent."
+                : $"Customer email could not be sent: {result.Error ?? "delivery is pending retry."}";
     }
 }

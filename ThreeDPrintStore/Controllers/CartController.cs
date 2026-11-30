@@ -8,18 +8,18 @@ using Stripe.Checkout;
 using ThreeDPrintStore.Data;
 using ThreeDPrintStore.Models;
 using ThreeDPrintStore.Services;
+using System.Globalization;
 
 namespace ThreeDPrintStore.Controllers;
 
 public class CartController : Controller
 {
     private readonly ApplicationDbContext _db;
-    private readonly IConfiguration _configuration;
     private readonly IWebHostEnvironment _environment;
     private readonly ILogger<CartController> _logger;
 
-    public CartController(ApplicationDbContext db, IConfiguration configuration, IWebHostEnvironment environment, ILogger<CartController> logger)
-        => (_db, _configuration, _environment, _logger) = (db, configuration, environment, logger);
+    public CartController(ApplicationDbContext db, IWebHostEnvironment environment, ILogger<CartController> logger)
+        => (_db, _environment, _logger) = (db, environment, logger);
 
     private List<CartItem> ReadCart()
     {
@@ -165,8 +165,7 @@ public class CartController : Controller
     {
         if (includeCacheDrop && ((sponsorName?.Length ?? 0) > 100 || (socialHandle?.Length ?? 0) > 100 || (sponsorMessage?.Length ?? 0) > 500))
             return BadRequest("Premium Cache Drop details are too long.");
-        var origin = PublicOrigin.Get(_configuration, _environment);
-        if (origin == null) return StatusCode(503, "Checkout is unavailable: public origin is not configured.");
+        var domain = $"{Request.Scheme}://{Request.Host}";
         var cart = ReadCart();
         if (cart.Count == 0) return RedirectToAction(nameof(Index));
 
@@ -181,7 +180,7 @@ public class CartController : Controller
         var shipping = subtotal >= 5000 ? 0 : 895;
         var desired = new Order
         {
-            CheckoutToken = NewToken(), CartKey = cartKey, ActiveCartKey = cartKey, CheckoutOrigin = origin,
+            CheckoutToken = Guid.NewGuid().ToString(), CartKey = cartKey, ActiveCartKey = cartKey, CheckoutOrigin = domain,
             SubtotalCents = subtotal, ShippingCents = shipping, TotalCents = subtotal + shipping,
             PremiumCacheDrop = includeCacheDrop,
             SponsorName = includeCacheDrop ? sponsorName?.Trim() : null,
@@ -194,6 +193,10 @@ public class CartController : Controller
             // Retry database uniqueness races by reading the winner, never by creating a second order.
             for (var attempt = 0; attempt < 3; attempt++)
             {
+                // Temporary development recovery only: a missing session ID does not prove Stripe did not create one.
+                if (_environment.IsDevelopment())
+                    await CancelStaleDevelopmentCheckout(cartKey);
+
                 var submission = await _db.CheckoutSubmissions.AsNoTracking()
                     .FirstOrDefaultAsync(s => s.Token == submissionToken);
                 var order = submission != null
@@ -221,14 +224,25 @@ public class CartController : Controller
                             return StatusCode(503, "Payment was received for this order and is awaiting confirmation. Please do not pay again; contact us if it does not update shortly.");
                         if (existing.Status != "open" || existing.PaymentStatus != "unpaid" || string.IsNullOrEmpty(existing.Url))
                             return Unavailable();
-                        if (!SameOrder(order, desired))
+                        var mismatches = OrderMismatches(order, desired);
+                        if (mismatches.Count > 0)
+                        {
+                            LogOrderMismatch(order.Id, mismatches);
                             return Conflict("An earlier checkout is still open. Complete it or wait for it to expire before changing your order.");
+                        }
                         if (submission == null && !await BindSubmission(submissionToken, order.Id)) continue;
                         return Redirect(existing.Url);
                     }
 
-                    if (!SameOrder(order, desired))
-                        return Conflict("An earlier checkout is unresolved. Please try again later.");
+                    var unresolvedMismatches = OrderMismatches(order, desired);
+                    if (unresolvedMismatches.Count > 0)
+                    {
+                        LogOrderMismatch(order.Id, unresolvedMismatches);
+                        var details = _environment.IsDevelopment()
+                            ? $" Mismatched fields: {string.Join(", ", unresolvedMismatches)}."
+                            : "";
+                        return Conflict("An earlier checkout is unresolved and its cart or options differ. Do not retry with changed details; contact support if this persists." + details);
+                    }
                     if (submission == null && !await BindSubmission(submissionToken, order.Id)) continue;
                     return await CreateOrRecover(order);
                 }
@@ -252,6 +266,8 @@ public class CartController : Controller
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unable to resolve cart checkout.");
+            if (_environment.IsDevelopment())
+                return StatusCode(503, $"Checkout failed: {ex.Message}");
             return Unavailable();
         }
     }
@@ -263,13 +279,63 @@ public class CartController : Controller
         catch (DbUpdateException) { _db.ChangeTracker.Clear(); return false; }
     }
 
-    private static bool SameOrder(Order a, Order b) =>
-        a.SubtotalCents == b.SubtotalCents && a.ShippingCents == b.ShippingCents &&
-        a.PremiumCacheDrop == b.PremiumCacheDrop && a.SponsorName == b.SponsorName &&
-        a.SocialHandle == b.SocialHandle && a.SponsorMessage == b.SponsorMessage &&
-        a.Items.Count == b.Items.Count && a.Items.All(x => b.Items.Any(y =>
-            x.ProductId == y.ProductId && x.Quantity == y.Quantity &&
-            x.UnitPriceCents == y.UnitPriceCents && x.Name == y.Name));
+    private async Task CancelStaleDevelopmentCheckout(string cartKey)
+    {
+        var cutoff = DateTime.UtcNow.AddMinutes(-5);
+        var idempotencyRetentionCutoff = DateTime.UtcNow.AddHours(-23);
+        var staleOrderIds = await _db.Orders
+            .Where(o => o.ActiveCartKey == cartKey && o.Status == OrderStatus.PendingPayment &&
+                        o.StripeSessionId == null && o.CreatedAtUtc < cutoff &&
+                        o.CreatedAtUtc >= idempotencyRetentionCutoff)
+            .Select(o => o.Id)
+            .ToListAsync();
+        if (staleOrderIds.Count == 0) return;
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var now = DateTime.UtcNow;
+        var cancelled = await _db.Orders
+            .Where(o => staleOrderIds.Contains(o.Id) && o.ActiveCartKey == cartKey &&
+                        o.Status == OrderStatus.PendingPayment && o.StripeSessionId == null &&
+                        o.CreatedAtUtc < cutoff && o.CreatedAtUtc >= idempotencyRetentionCutoff)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(o => o.Status, OrderStatus.Cancelled)
+                .SetProperty(o => o.CancelledAtUtc, now)
+                .SetProperty(o => o.UpdatedAtUtc, now)
+                .SetProperty(o => o.ActiveCartKey, (string?)null));
+        if (cancelled == 0)
+        {
+            await transaction.CommitAsync();
+            return;
+        }
+
+        await _db.CheckoutSubmissions
+            .Where(s => staleOrderIds.Contains(s.OrderId))
+            .ExecuteDeleteAsync();
+        await transaction.CommitAsync();
+        _logger.LogWarning(
+            "Development-only cleanup cancelled stale checkout order(s) {OrderIds}.",
+            string.Join(", ", staleOrderIds));
+    }
+
+    private static List<string> OrderMismatches(Order a, Order b)
+    {
+        var mismatches = new List<string>();
+        if (a.SubtotalCents != b.SubtotalCents) mismatches.Add(nameof(Order.SubtotalCents));
+        if (a.ShippingCents != b.ShippingCents) mismatches.Add(nameof(Order.ShippingCents));
+        if (a.PremiumCacheDrop != b.PremiumCacheDrop) mismatches.Add(nameof(Order.PremiumCacheDrop));
+        if (a.SponsorName != b.SponsorName) mismatches.Add(nameof(Order.SponsorName));
+        if (a.SocialHandle != b.SocialHandle) mismatches.Add(nameof(Order.SocialHandle));
+        if (a.SponsorMessage != b.SponsorMessage) mismatches.Add(nameof(Order.SponsorMessage));
+        if (a.Items.Count != b.Items.Count || !a.Items.All(x => b.Items.Any(y =>
+                x.ProductId == y.ProductId && x.Quantity == y.Quantity &&
+                x.UnitPriceCents == y.UnitPriceCents && x.Name == y.Name)))
+            mismatches.Add(nameof(Order.Items));
+        return mismatches;
+    }
+
+    private void LogOrderMismatch(int orderId, IReadOnlyCollection<string> mismatches) =>
+        _logger.LogWarning("Checkout order {OrderId} does not match the submitted cart. Mismatched fields: {Fields}",
+            orderId, string.Join(", ", mismatches));
 
     private IActionResult Unavailable() => StatusCode(503, "Checkout is unresolved or temporarily unavailable. Please try again later.");
 
@@ -277,6 +343,7 @@ public class CartController : Controller
     {
         // Stripe may prune idempotency keys after 24 hours; an unknown outcome is not safe to retry indefinitely.
         if (DateTime.UtcNow - order.CreatedAtUtc >= TimeSpan.FromHours(23)) return Unavailable();
+        var domain = order.CheckoutOrigin ?? $"{Request.Scheme}://{Request.Host}";
         var lines = order.Items.Select(i => Line(i.Name, i.UnitPriceCents, i.Quantity)).ToList();
         if (order.PremiumCacheDrop) lines.Add(Line("Premium Cache Drop", 500, 1));
         var options = new SessionCreateOptions
@@ -289,10 +356,10 @@ public class CartController : Controller
                     Type = "fixed_amount", DisplayName = order.ShippingCents == 0 ? "Free US shipping" : "USPS Shipping",
                     FixedAmount = new SessionShippingOptionShippingRateDataFixedAmountOptions { Amount = order.ShippingCents, Currency = "usd" } } }
             },
-            SuccessUrl = order.CheckoutOrigin + "/Cart/Success",
-            CancelUrl = order.CheckoutOrigin + "/Cart/Index"
+            SuccessUrl = $"{domain}/Cart/Success?session_id={{CHECKOUT_SESSION_ID}}",
+            CancelUrl = $"{domain}/Cart/Cancel"
         };
-        var session = await CreateSessionAsync(options, order.Id);
+        var session = await CreateSessionAsync(options, order.CheckoutToken);
         if (string.IsNullOrEmpty(session.Id)) return Unavailable();
         await _db.Orders.Where(o => o.Id == order.Id && o.Status == OrderStatus.PendingPayment &&
                 o.ActiveCartKey == order.CartKey && (o.StripeSessionId == null || o.StripeSessionId == session.Id))
@@ -311,10 +378,16 @@ public class CartController : Controller
         return Redirect(session.Url);
     }
 
-    protected virtual Task<Session> CreateSessionAsync(SessionCreateOptions options, int orderId) =>
-        new SessionService().CreateAsync(options, new Stripe.RequestOptions { IdempotencyKey = $"cart-order-{orderId}" });
+    protected virtual Task<Session> CreateSessionAsync(SessionCreateOptions options, string idempotencyKey) =>
+        new SessionService().CreateAsync(options, new Stripe.RequestOptions
+        {
+            IdempotencyKey = idempotencyKey
+        });
 
     protected virtual Task<Session> GetSessionAsync(string sessionId) => new SessionService().GetAsync(sessionId);
+
+    [HttpGet]
+    public IActionResult Cancel() => RedirectToAction(nameof(Index));
 
     private static SessionLineItemOptions Line(string name, long cents, int quantity) => new()
     {
@@ -327,5 +400,45 @@ public class CartController : Controller
     };
 
     [HttpGet]
-    public IActionResult Success() => View();
+    public async Task<IActionResult> Success(string? session_id)
+    {
+        var model = new CheckoutConfirmationViewModel();
+        if (string.IsNullOrWhiteSpace(session_id)) return View(model);
+
+        try
+        {
+            var session = await GetConfirmationSessionAsync(session_id);
+            if (session.Status != "complete" || session.PaymentStatus != "paid" ||
+                session.Mode != "payment" || session.Currency != "usd" ||
+                session.Metadata == null ||
+                !session.Metadata.TryGetValue("order_id", out var orderIdValue) ||
+                !int.TryParse(orderIdValue, NumberStyles.None, CultureInfo.InvariantCulture, out var orderId) ||
+                !session.Metadata.TryGetValue("order_token", out var token))
+                return View(model);
+
+            var order = await _db.Orders.AsNoTracking().Include(o => o.Items)
+                .SingleOrDefaultAsync(o => o.Id == orderId && o.CheckoutToken == token);
+            if (order == null || order.TotalCents != session.AmountTotal ||
+                (order.StripeSessionId != null && order.StripeSessionId != session.Id))
+                return View(model);
+
+            model.Order = order;
+            model.PaymentConfirmed = true;
+        }
+        catch (Stripe.StripeException ex)
+        {
+            _logger.LogWarning(ex, "Unable to verify checkout return session.");
+        }
+
+        return View(model);
+    }
+
+    protected virtual Task<Session> GetConfirmationSessionAsync(string sessionId) =>
+        new SessionService().GetAsync(sessionId);
+}
+
+public class CheckoutConfirmationViewModel
+{
+    public Order? Order { get; set; }
+    public bool PaymentConfirmed { get; set; }
 }

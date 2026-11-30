@@ -89,10 +89,11 @@ public static class Carriers
     {
         if (string.IsNullOrWhiteSpace(number)) return null;
         var n = Uri.EscapeDataString(number);
-        return carrier switch
+        return carrier?.Trim().ToUpperInvariant() switch
         {
             "USPS" => $"https://tools.usps.com/go/TrackConfirmAction?tLabels={n}",
             "UPS" => $"https://www.ups.com/track?tracknum={n}",
+            "FEDEX" => $"https://www.fedex.com/fedextrack/?trknbr={n}",
             _ => null
         };
     }

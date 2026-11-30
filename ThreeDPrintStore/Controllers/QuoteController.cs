@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.Configuration.Json;
 using ThreeDPrintStore.Data;
 using ThreeDPrintStore.Models;
 using ThreeDPrintStore.Services;
@@ -155,11 +157,59 @@ public class QuoteController : Controller
         catch (Exception ex)
         {
             _logger.LogError(ex, "Quote email failed for request {RequestId}", requestId);
+            if (_environment.IsDevelopment())
+                return StatusCode(502, QuoteEmailFailureDetails(ex));
             return StatusCode(502, "The quote email could not be sent. Check email settings and try again.");
         }
         await _db.PrintRequests.Where(r => r.Id == requestId && r.Status == QuoteStatus.PendingReview)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, QuoteStatus.QuoteSent));
         return RedirectToAction(nameof(Details), new { id = requestId });
+    }
+
+    private string QuoteEmailFailureDetails(Exception exception)
+    {
+        var settings = new[] { "Host", "Port", "Username", "Password", "SenderEmail" };
+        var details = settings.Select(name =>
+        {
+            var key = $"EmailSettings:{name}";
+            var value = _configuration[key];
+            var source = ConfigurationSource(key);
+            var displayValue = name is "Host" or "Port"
+                ? string.IsNullOrWhiteSpace(value) ? "(not populated)" : value
+                : string.IsNullOrWhiteSpace(value) ? "not populated" : "populated";
+            return $"{name}: {displayValue} (source: {source})";
+        });
+
+        return "Quote email failed during development.\n" +
+               $"Reason: {exception.Message}\n\n" +
+               $"Exact exception:\n{exception}\n\n" +
+               "Effective SMTP settings (secret values are not displayed):\n" +
+               string.Join("\n", details);
+    }
+
+    private string ConfigurationSource(string key)
+    {
+        if (_configuration is not IConfigurationRoot root) return "unknown";
+
+        foreach (var provider in root.Providers.Reverse())
+        {
+            if (!provider.TryGet(key, out _)) continue;
+
+            if (provider is EnvironmentVariablesConfigurationProvider)
+                return "environment variables";
+            if (provider is JsonConfigurationProvider json)
+            {
+                var path = json.Source.Path ?? "";
+                if (path.EndsWith("secrets.json", StringComparison.OrdinalIgnoreCase))
+                    return "user secrets";
+                if (Path.GetFileName(path).StartsWith("appsettings", StringComparison.OrdinalIgnoreCase))
+                    return Path.GetFileName(path);
+            }
+
+            return provider.GetType().Name;
+        }
+
+        return "not configured";
     }
 
     [HttpGet]

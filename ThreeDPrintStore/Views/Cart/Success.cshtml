@@ -1,6 +1,47 @@
+@model ThreeDPrintStore.Controllers.CheckoutConfirmationViewModel
 @{
-    ViewData["Title"] = "Checkout";
+    ViewData["Title"] = "Order Confirmation";
 }
-<h1>Thank you</h1>
-<p>Returning here does not confirm payment. Once payment is verified, your order will be prepared and a confirmation email will be sent.</p>
-<p><a asp-controller="Home" asp-action="Catalog">Continue shopping</a></p>
+
+<div class="container py-5">
+    @if (Model.PaymentConfirmed && Model.Order is not null)
+    {
+        <div class="card shadow-sm mx-auto" style="max-width: 720px">
+            <div class="card-header bg-success text-white">
+                <h1 class="h3 mb-0">Thank you for your order!</h1>
+            </div>
+            <div class="card-body">
+                <p class="lead">Payment is confirmed for order <strong>#@Model.Order.Id</strong>.</p>
+                <h2 class="h5 mt-4">Order summary</h2>
+                <ul class="list-group mb-3">
+                    @foreach (var item in Model.Order.Items)
+                    {
+                        <li class="list-group-item d-flex justify-content-between">
+                            <span>@item.Name <span class="text-muted">× @item.Quantity</span></span>
+                            <span>$@((item.UnitPriceCents * item.Quantity / 100m).ToString("F2"))</span>
+                        </li>
+                    }
+                    @if (Model.Order.PremiumCacheDrop)
+                    {
+                        <li class="list-group-item d-flex justify-content-between">
+                            <span>Premium Cache Drop</span><span>$5.00</span>
+                        </li>
+                    }
+                    <li class="list-group-item d-flex justify-content-between fw-bold">
+                        <span>Total</span><span>$@((Model.Order.TotalCents / 100m).ToString("F2"))</span>
+                    </li>
+                </ul>
+                <p class="text-muted">A confirmation email will be sent to the address provided at checkout.</p>
+                <a asp-controller="Track" asp-action="Index" class="btn btn-outline-primary">Track your order</a>
+                <a asp-controller="Home" asp-action="Catalog" class="btn btn-primary ms-2">Continue shopping</a>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-info mx-auto" style="max-width: 720px" role="status">
+            <h1 class="h3">Payment confirmation pending</h1>
+            <p class="mb-0">We could not verify this checkout return. Your payment status will update when Stripe confirms it. Please do not submit another payment.</p>
+        </div>
+    }
+</div>

@@ -4,6 +4,15 @@
 }
 
 <div class="container py-4">
+    @if (TempData["NotificationAlertMessage"] is string notificationAlert)
+    {
+        var alertType = TempData["NotificationAlertType"] as string ?? "info";
+        <div class="alert alert-@alertType alert-dismissible fade show" role="alert">
+            @notificationAlert
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    }
+
     <div class="row mb-4">
         <div class="col">
             <h1>Order #@Model.Id</h1>
@@ -68,25 +77,41 @@
             {
                 <div class="card">
                     <div class="card-header">
-                        <h5 class="mb-0">Notifications</h5>
+                        <h5 class="mb-0">Customer Email History</h5>
                     </div>
                     <div class="card-body">
-                        @foreach (var notification in Model.Notifications)
+                        @foreach (var notification in Model.Notifications.OrderByDescending(n => n.CreatedAtUtc))
                         {
+                            var deliveryStatus = notification.SentAtUtc.HasValue ? "Sent" :
+                                notification.SendingUntilUtc > DateTime.UtcNow ? "Sending" :
+                                notification.LastError != null ? "Failed" : "Pending";
+                            var badgeClass = deliveryStatus switch
+                            {
+                                "Sent" => "success",
+                                "Failed" => "danger",
+                                "Sending" => "info",
+                                _ => "secondary"
+                            };
                             <div class="mb-3 pb-3 border-bottom">
                                 <div class="d-flex justify-content-between align-items-start">
                                     <div>
-                                        <p class="mb-1"><strong>@notification.Kind</strong></p>
+                                        <p class="mb-1"><strong>@notification.Kind.Replace("Status:", "")</strong></p>
                                         <p class="text-muted small mb-0">
-                                            Status: @(notification.SentAtUtc == null ? "Pending" : "Sent")<br/>
+                                            Delivery:
+                                            <span class="badge bg-@badgeClass">@deliveryStatus</span><br/>
+                                            Created: @notification.CreatedAtUtc.ToString("g")<br/>
                                             Attempts: @notification.Attempts
                                         </p>
+                                        @if (notification.SentAtUtc.HasValue)
+                                        {
+                                            <p class="text-muted small mb-0">Sent: @notification.SentAtUtc.Value.ToString("g")</p>
+                                        }
                                         @if (notification.LastError != null)
                                         {
                                             <p class="text-danger small mb-0">Error: @notification.LastError</p>
                                         }
                                     </div>
-                                    @if (notification.SentAtUtc == null)
+                                    @if (deliveryStatus is "Pending" or "Failed")
                                     {
                                         <form asp-action="RetryNotification" method="post" class="d-inline">
                                             <input type="hidden" name="id" value="@notification.Id" />
@@ -139,6 +164,7 @@
                                 }
                                 @if (Model.Status == OrderStatus.Shipped)
                                 {
+                                    <option value="Shipped">Save shipment details</option>
                                     <option value="Completed">Mark as Completed</option>
                                 }
                                 @if (Model.Status == OrderStatus.Completed || Model.Status == OrderStatus.Cancelled)
@@ -151,29 +177,15 @@
                         @if (Model.Status == OrderStatus.Processing || Model.Status == OrderStatus.Shipped)
                         {
                             <div class="mb-3">
-                                <label class="form-label"><strong>Carrier</strong></label>
-                                <select name="carrier" class="form-select">
-                                    @{
-                                        var allCarriers = ThreeDPrintStore.Models.Carriers.All;
-                                        <option value="">-- Select Carrier --</option>
-                                        foreach (var carrier in allCarriers)
-                                        {
-                                            if (Model.ShippingCarrier == carrier)
-                                            {
-                                                <option value="@carrier" selected>@carrier</option>
-                                            }
-                                            else
-                                            {
-                                                <option value="@carrier">@carrier</option>
-                                            }
-                                        }
-                                    }
-                                </select>
+                                <label class="form-label" for="carrier"><strong>Carrier</strong></label>
+                                <input id="carrier" name="carrier" class="form-control" maxlength="20"
+                                       value="@(Model.ShippingCarrier ?? "")" placeholder="Enter carrier" />
                             </div>
 
                             <div class="mb-3">
-                                <label class="form-label"><strong>Tracking Number</strong></label>
-                                <input name="trackingNumber" class="form-control" maxlength="255" value="@(Model.TrackingNumber ?? "")" />
+                                <label class="form-label" for="trackingNumber"><strong>Tracking Number</strong></label>
+                                <input id="trackingNumber" name="trackingNumber" class="form-control" maxlength="255"
+                                       value="@(Model.TrackingNumber ?? "")" placeholder="Enter tracking number" />
                             </div>
                         }
 

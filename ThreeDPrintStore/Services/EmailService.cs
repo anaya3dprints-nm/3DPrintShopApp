@@ -1,9 +1,9 @@
+using System.Text.Encodings.Web;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using MailKit.Net.Smtp;
 using MimeKit;
 using ThreeDPrintStore.Models;
-using System.Text.Encodings.Web;
 
 namespace ThreeDPrintStore.Services
 {
@@ -105,92 +105,37 @@ namespace ThreeDPrintStore.Services
            
         }
 
-        public async Task SendOrderStatusNotificationAsync(Order order)
+        public async Task SendOrderStatusNotificationAsync(Order order, OrderStatus status)
         {
-            if (string.IsNullOrEmpty(order.CustomerEmail))
-                return;
+            if (string.IsNullOrWhiteSpace(order.CustomerEmail))
+                throw new InvalidOperationException("The order has no customer email address.");
 
             var message = new MimeMessage();
-            message.From.Add(new MailboxAddress("Anaya 3D Prints", _configuration["EmailSettings:SenderEmail"] ?? ""));
+            message.From.Add(new MailboxAddress(
+                _configuration["EmailSettings:SenderName"] ?? "Anaya 3D Prints",
+                RequiredEmailSetting("SenderEmail")));
             message.To.Add(new MailboxAddress("Customer", order.CustomerEmail));
 
-            var (subject, htmlBody) = GetStatusEmailContent(order);
+            var (subject, htmlBody) = OrderStatusEmailTemplate.For(order, status);
             message.Subject = subject;
             message.Body = new TextPart("html") { Text = htmlBody };
 
             using var client = new SmtpClient();
-            await client.ConnectAsync(
-                _configuration["EmailSettings:Host"] ?? "",
-                int.Parse(_configuration["EmailSettings:Port"] ?? "587"),
-                MailKit.Security.SecureSocketOptions.StartTls
-            );
-
-            await client.AuthenticateAsync(
-                _configuration["EmailSettings:Username"] ?? "",
-                _configuration["EmailSettings:Password"] ?? ""
-            );
-
+            await client.ConnectAsync(RequiredEmailSetting("Host"), EmailPort(),
+                MailKit.Security.SecureSocketOptions.StartTls);
+            await client.AuthenticateAsync(RequiredEmailSetting("Username"), RequiredEmailSetting("Password"));
             await client.SendAsync(message);
             await client.DisconnectAsync(true);
         }
 
-        private (string subject, string htmlBody) GetStatusEmailContent(Order order)
-        {
-            return order.Status switch
-            {
-                OrderStatus.Paid => (
-                    $"Order #{order.Id} Confirmed - Production Starting Soon",
-                    $@"
-                        <h2>Thank You for Your Purchase!</h2>
-                        <p>Your order <strong>#{order.Id}</strong> has been received and payment confirmed.</p>
-                        <p>Your order is now being prepared for production. We'll notify you as soon as your items ship.</p>
-                        <hr style='border: none; border-top: 1px solid #ddd; margin: 20px 0;'>
-                        <p style='color: #666; font-size: 14px;'>If you have any questions, please don't hesitate to contact us.</p>
-                        <p style='color: #666; font-size: 14px;'>Anaya 3D Prints</p>
-                    "
-                ),
-                OrderStatus.Shipped => (
-                    $"Order #{order.Id} Has Shipped!",
-                    GenerateShipmentEmailContent(order)
-                ),
-                OrderStatus.Completed => (
-                    $"Order #{order.Id} Delivered",
-                    $@"
-                        <h2>Your Order Has Arrived!</h2>
-                        <p>Your order <strong>#{order.Id}</strong> has been delivered.</p>
-                        <p>We hope you're enjoying your 3D printed items! If you have any feedback or need anything else, we'd love to hear from you.</p>
-                        <hr style='border: none; border-top: 1px solid #ddd; margin: 20px 0;'>
-                        <p style='color: #666; font-size: 14px;'>Thank you for your business!</p>
-                        <p style='color: #666; font-size: 14px;'>Anaya 3D Prints</p>
-                    "
-                ),
-                _ => ("Order Update", $"<p>Order #{order.Id} status: {order.Status}</p>")
-            };
-        }
+        private string RequiredEmailSetting(string name) =>
+            !string.IsNullOrWhiteSpace(_configuration[$"EmailSettings:{name}"])
+                ? _configuration[$"EmailSettings:{name}"]!
+                : throw new InvalidOperationException($"EmailSettings:{name} is not configured.");
 
-        private string GenerateShipmentEmailContent(Order order)
-        {
-            var trackingInfo = "";
-            if (!string.IsNullOrEmpty(order.TrackingNumber))
-            {
-                var trackingUrl = Models.Carriers.TrackingUrl(order.ShippingCarrier, order.TrackingNumber);
-                trackingInfo = $@"
-                    <p><strong>Tracking Number:</strong> {HtmlEncoder.Default.Encode(order.TrackingNumber)}</p>
-                    <p><strong>Carrier:</strong> {HtmlEncoder.Default.Encode(order.ShippingCarrier ?? "Unknown")}</p>";
-                if (!string.IsNullOrEmpty(trackingUrl))
-                {
-                    trackingInfo += $"<p><a href='{HtmlEncoder.Default.Encode(trackingUrl)}' style='color: #4F46E5; text-decoration: none;'>Track Your Package</a></p>";
-                }
-            }
-
-            return $@"
-                <h2>Your Order is on the Way!</h2>
-                <p>Your order <strong>#{order.Id}</strong> has shipped and is on its way to you.</p>
-                {trackingInfo}
-                <hr style='border: none; border-top: 1px solid #ddd; margin: 20px 0;'>
-                <p style='color: #666; font-size: 14px;'>You can track your package using the information above. If you have any questions, please let us know.</p>
-                <p style='color: #666; font-size: 14px;'>Anaya 3D Prints</p>
-            ";
-        }
+        private int EmailPort() =>
+            int.TryParse(RequiredEmailSetting("Port"), out var port) && port is > 0 and <= 65535
+                ? port
+                : throw new InvalidOperationException("EmailSettings:Port must be a valid TCP port.");
     }
 }

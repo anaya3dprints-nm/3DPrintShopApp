@@ -89,6 +89,7 @@ builder.Services.AddDbContext<ThreeDPrintStore.Data.ApplicationDbContext>(option
 
 
 builder.Services.AddScoped<IEmailService, MailKitEmailService>();
+builder.Services.AddScoped<OrderNotificationService>();
 builder.Services.AddScoped<IQuoteService, ThreeDPrintStore.Services.QuoteService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<StripeWebhookService>();

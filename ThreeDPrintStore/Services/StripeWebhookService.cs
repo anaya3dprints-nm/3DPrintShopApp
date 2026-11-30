@@ -53,6 +53,11 @@ public class StripeWebhookService
             webhookEvent.EventType = stripeEvent.Type;
             webhookEvent.ProcessingAttempts++;
             webhookEvent.Payload = JsonSerializer.Serialize(stripeEvent.Data.Object);
+            webhookEvent.Status = "Pending";
+            webhookEvent.ErrorMessage = null;
+            if (existingEvent == null)
+                _db.StripeWebhookEvents.Add(webhookEvent);
+            await _db.SaveChangesAsync();
 
             // Handle payment success events
             if ((stripeEvent.Type == "checkout.session.completed" || 
@@ -85,6 +90,7 @@ public class StripeWebhookService
                         _logger.LogWarning("Failed to process order {OrderId} payment from webhook event {EventId}.", 
                             id, stripeEvent.Id);
                     }
+                    await _db.SaveChangesAsync();
                     return success;
                 }
 
@@ -109,16 +115,15 @@ public class StripeWebhookService
                         _logger.LogWarning("Failed to process print request {RequestId} payment from webhook event {EventId}.", 
                             requestNumber, stripeEvent.Id);
                     }
+                    await _db.SaveChangesAsync();
                     return success;
                 }
             }
 
             // Save webhook event log regardless of processing result
-            if (existingEvent == null)
-                _db.StripeWebhookEvents.Add(webhookEvent);
-            else
-                _db.StripeWebhookEvents.Update(webhookEvent);
-
+            var isPaymentEvent = stripeEvent.Type is "checkout.session.completed" or "checkout.session.async_payment_succeeded";
+            webhookEvent.Status = isPaymentEvent ? "Failed" : "Processed";
+            webhookEvent.ProcessedAtUtc = isPaymentEvent ? null : DateTime.UtcNow;
             await _db.SaveChangesAsync();
             return false; // Event type not applicable for processing
         }
@@ -137,7 +142,6 @@ public class StripeWebhookService
                 {
                     failedEvent.Status = "Failed";
                     failedEvent.ErrorMessage = ex.Message;
-                    failedEvent.ProcessingAttempts++;
                     _db.StripeWebhookEvents.Update(failedEvent);
                     await _db.SaveChangesAsync();
                 }
