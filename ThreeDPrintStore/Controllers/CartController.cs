@@ -424,6 +424,7 @@ public class CartController : Controller
 
             model.Order = order;
             model.PaymentConfirmed = true;
+            HttpContext.Session.Remove("Cart");
         }
         catch (Stripe.StripeException ex)
         {
