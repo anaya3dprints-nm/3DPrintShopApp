@@ -17,37 +17,13 @@ namespace ThreeDPrintStore.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.11");
 
-            modelBuilder.Entity("ThreeDPrintStore.Models.CheckoutSubmission", b =>
-                {
-                    b.Property<string>("Token")
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("OrderId")
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("Token");
-
-                    b.HasIndex("OrderId");
-
-                    b.ToTable("CheckoutSubmissions");
-                });
-
             modelBuilder.Entity("ThreeDPrintStore.Models.Order", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
-                    b.Property<string>("ActiveCartKey")
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT");
-
                     b.Property<DateTime?>("CancelledAtUtc")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CartKey")
-                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("CheckoutOrigin")
@@ -74,18 +50,11 @@ namespace ThreeDPrintStore.Migrations
                     b.Property<DateTime?>("DeliveredAtUtc")
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("NextCartIdentity")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT");
-
                     b.Property<bool>("PremiumCacheDrop")
                         .HasColumnType("INTEGER");
 
                     b.Property<int?>("PrintRequestId")
                         .HasColumnType("INTEGER");
-
-                    b.Property<DateTime?>("RefundedAtUtc")
-                        .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("ShippedAtUtc")
                         .HasColumnType("TEXT");
@@ -124,10 +93,6 @@ namespace ThreeDPrintStore.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
 
-                    b.Property<string>("StripeRefundId")
-                        .HasMaxLength(255)
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("StripeSessionId")
                         .HasMaxLength(255)
                         .HasColumnType("TEXT");
@@ -146,9 +111,6 @@ namespace ThreeDPrintStore.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("ActiveCartKey")
-                        .IsUnique();
 
                     b.HasIndex("PrintRequestId")
                         .IsUnique();
@@ -403,17 +365,6 @@ namespace ThreeDPrintStore.Migrations
                     b.ToTable("StripeWebhookEvents");
                 });
 
-            modelBuilder.Entity("ThreeDPrintStore.Models.CheckoutSubmission", b =>
-                {
-                    b.HasOne("ThreeDPrintStore.Models.Order", "Order")
-                        .WithMany("CheckoutSubmissions")
-                        .HasForeignKey("OrderId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Order");
-                });
-
             modelBuilder.Entity("ThreeDPrintStore.Models.OrderItem", b =>
                 {
                     b.HasOne("ThreeDPrintStore.Models.Order", null)
@@ -447,8 +398,6 @@ namespace ThreeDPrintStore.Migrations
 
             modelBuilder.Entity("ThreeDPrintStore.Models.Order", b =>
                 {
-                    b.Navigation("CheckoutSubmissions");
-
                     b.Navigation("Items");
 
                     b.Navigation("Notifications");

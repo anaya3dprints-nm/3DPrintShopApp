@@ -34,7 +34,7 @@
                 </div>
                 <div class="mb-3">
                     <label asp-for="ProjectDescription" class="form-label">
-                        Describe Your Project
+                        Describe Your Project, also inlcude list of colors.
                     </label>
 
                     <textarea asp-for="ProjectDescription"
@@ -61,7 +61,7 @@
                     <span asp-validation-for="RequestedColorsCount" class="text-danger"></span>
                 </div>
                 <div class="mb-3">
-                <label class="form-label">Upload STL, 3MF, or OBJ File</label>
+                <label class="form-label">Upload STL, 3MF, or OBJ File (Optional)</label>
                 <input asp-for="ModelFile" type="file"
                     class="form-control"
                     accept=".stl,.3mf,.obj" />

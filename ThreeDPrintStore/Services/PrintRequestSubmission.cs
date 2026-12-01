@@ -20,8 +20,9 @@ public sealed class PrintRequestSubmission
         string? image = null;
         try
         {
-            model = await _uploads.SaveAsync(input.ModelFile!, false, cancellationToken);
-            if (input.ReferenceImage != null)
+            if (input.ModelFile is { Length: >= 0 })
+                model = await _uploads.SaveAsync(input.ModelFile!, false, cancellationToken);
+            if (input.ReferenceImage is { Length: >= 0 })
                 image = await _uploads.SaveAsync(input.ReferenceImage, true, cancellationToken);
             var request = new PrintRequest
             {

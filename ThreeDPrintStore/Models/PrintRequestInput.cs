@@ -16,7 +16,7 @@ public class PrintRequestInput
     [Range(1, 4)]
     public int RequestedColorsCount { get; set; } = 1;
 
-    [Required]
+    
     public IFormFile? ModelFile { get; set; }
 
     public IFormFile? ReferenceImage { get; set; }
