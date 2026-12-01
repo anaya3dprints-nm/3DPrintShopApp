@@ -212,14 +212,13 @@ public class CartController : Controller
                     {
                         var existing = await GetSessionAsync(order.StripeSessionId);
                         if (existing.Id != order.StripeSessionId) return Unavailable();
+                        
                         if (existing.Status == "expired" && existing.PaymentStatus == "unpaid")
                         {
-                            await _db.Orders.Where(o => o.Id == order.Id && o.Status == OrderStatus.PendingPayment &&
-                                    o.ActiveCartKey == cartKey && o.StripeSessionId == existing.Id)
-                                .ExecuteUpdateAsync(s => s.SetProperty(o => o.ActiveCartKey, (string?)null));
-                            if (submission != null) return Conflict("This checkout expired. Reload your cart to start a new one.");
-                            continue;
+                            order = null;
+                            break;
                         }
+
                         if (existing.Status == "complete" && existing.PaymentStatus == "paid")
                             return StatusCode(503, "Payment was received for this order and is awaiting confirmation. Please do not pay again; contact us if it does not update shortly.");
                         if (existing.Status != "open" || existing.PaymentStatus != "unpaid" || string.IsNullOrEmpty(existing.Url))
@@ -227,8 +226,9 @@ public class CartController : Controller
                         var mismatches = OrderMismatches(order, desired);
                         if (mismatches.Count > 0)
                         {
-                            LogOrderMismatch(order.Id, mismatches);
-                            return Conflict("An earlier checkout is still open. Complete it or wait for it to expire before changing your order.");
+                             LogOrderMismatch(order.Id, mismatches);
+
+                            break;
                         }
                         if (submission == null && !await BindSubmission(submissionToken, order.Id)) continue;
                         return Redirect(existing.Url);
@@ -238,10 +238,8 @@ public class CartController : Controller
                     if (unresolvedMismatches.Count > 0)
                     {
                         LogOrderMismatch(order.Id, unresolvedMismatches);
-                        var details = _environment.IsDevelopment()
-                            ? $" Mismatched fields: {string.Join(", ", unresolvedMismatches)}."
-                            : "";
-                        return Conflict("An earlier checkout is unresolved and its cart or options differ. Do not retry with changed details; contact support if this persists." + details);
+
+                        order = null;
                     }
                     if (submission == null && !await BindSubmission(submissionToken, order.Id)) continue;
                     return await CreateOrRecover(order);

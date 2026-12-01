@@ -23,15 +23,18 @@
                 <td>@item.Name</td>
                 <td>
                     <form asp-controller="Cart" asp-action="Update" method="post">
-                        <input type="hidden" name="productId" value="@item.ProductId" />
-                        <label>Quantity <input type="number" name="quantity" value="@item.Quantity" min="0" max="@ProductCatalog.Find(item.ProductId)!.MaxQuantity" /></label>
-                        <button type="submit">Update</button>
-                    </form>
-                    <form asp-controller="Cart" asp-action="Update" method="post">
-                        <input type="hidden" name="productId" value="@item.ProductId" />
-                        <input type="hidden" name="quantity" value="0" />
-                        <button type="submit">Remove</button>
-                    </form>
+    <input type="hidden" name="productId" value="@item.ProductId" />
+
+    <label>
+        Quantity
+        <input type="number"
+               name="quantity"
+               value="@item.Quantity"
+               min="0"
+               max="@ProductCatalog.Find(item.ProductId)?.MaxQuantity"
+               onchange="this.form.submit()" />
+    </label>
+</form>
                 </td>
                 <td>$@item.Price.ToString("F2")</td>
                 <td>$@((item.Price * item.Quantity).ToString("F2"))</td>
@@ -44,7 +47,6 @@
     <input type="hidden" name="checkoutAttempt" value="@ViewData["CheckoutAttempt"]" />
     <input type="hidden" name="cartBinding" value="@ViewData["CartBinding"]" />
     <p>US shipping only. Local delivery is not currently available.</p>
-    <p>A checkout already in progress must finish or expire before changing this order. Returning from Stripe does not cancel it.</p>
     
     <!-- Premium Cache Drop Add-On -->
     <div class="card mb-3 p-3 border-primary">
