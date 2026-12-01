@@ -146,12 +146,12 @@
                                 </div>
                             }
 
-                            @if (order.Status == OrderStatus.Cancelled || order.Status == OrderStatus.Refunded)
+                            @if (order.Status == OrderStatus.Cancelled)
                             {
                                 <div class="timeline-item">
                                     <div class="timeline-marker bg-danger"></div>
                                     <div class="timeline-content">
-                                        <p class="mb-1"><strong>@(order.Status == OrderStatus.Refunded ? "Refunded" : "Cancelled")</strong></p>
+                                        <p class="mb-1"><strong>Cancelled</strong></p>
                                         <p class="text-muted small mb-0">@(order.CancelledAtUtc?.ToString("MMMM dd, yyyy") ?? "Order cancelled")</p>
                                     </div>
                                 </div>
@@ -213,7 +213,7 @@
 
                         @{
                             var stages = new[] { OrderStatus.PendingPayment, OrderStatus.Paid, OrderStatus.Processing, OrderStatus.Shipped, OrderStatus.Completed };
-                            var isClosed = order.Status is OrderStatus.Cancelled or OrderStatus.Refunded;
+                            var isClosed = order.Status is OrderStatus.Cancelled;
                             var currentIndex = Array.IndexOf(stages, order.Status);
                             var percent = isClosed ? 0 : (int)Math.Round(currentIndex / (double)(stages.Length - 1) * 100);
                         }
@@ -253,9 +253,6 @@
                                 break;
                             case OrderStatus.Cancelled:
                                 <p class="text-danger small mb-0">This order has been cancelled. If you have questions, please contact us.</p>
-                                break;
-                            case OrderStatus.Refunded:
-                                <p class="text-danger small mb-0">This order has been refunded. The funds should appear in your account within 5-10 business days.</p>
                                 break;
                         }
                     </div>

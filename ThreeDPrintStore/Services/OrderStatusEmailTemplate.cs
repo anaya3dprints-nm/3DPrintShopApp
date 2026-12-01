@@ -18,8 +18,6 @@ public static class OrderStatusEmailTemplate
                 "<p>Your order has been completed.</p><p>Thank you for shopping with us.</p>"),
             OrderStatus.Cancelled => ($"Order #{order.Id} Cancelled",
                 "<p>Your order has been cancelled.</p>"),
-            OrderStatus.Refunded => ($"Order #{order.Id} Refunded",
-                "<p>Your refund has been processed.</p>"),
             _ => throw new ArgumentOutOfRangeException(nameof(status), status,
                 "This order status does not have a customer email template.")
         };

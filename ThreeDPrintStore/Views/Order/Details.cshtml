@@ -253,23 +253,6 @@
                 </div>
             }
 
-            @if (Model.Status == OrderStatus.Refunded)
-            {
-                <div class="card border-warning">
-                    <div class="card-header bg-warning bg-opacity-10 border-warning">
-                        <h5 class="mb-0">Refunded</h5>
-                    </div>
-                    <div class="card-body">
-                        @if (Model.RefundedAtUtc.HasValue)
-                        {
-                            <p class="mb-0">
-                                <strong>Refunded At:</strong><br/>
-                                @Model.RefundedAtUtc.Value.ToString("g")
-                            </p>
-                        }
-                    </div>
-                </div>
-            }
         </div>
     </div>
 </div>

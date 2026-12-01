@@ -83,7 +83,7 @@ public class OrderNotificationService
         if (notification.Kind.StartsWith("Status:", StringComparison.Ordinal) &&
             Enum.TryParse<OrderStatus>(notification.Kind["Status:".Length..], out var status) &&
             status is OrderStatus.Paid or OrderStatus.Processing or OrderStatus.Shipped or OrderStatus.Completed
-                or OrderStatus.Cancelled or OrderStatus.Refunded)
+                or OrderStatus.Cancelled)
             return status;
 
         return notification.Kind switch

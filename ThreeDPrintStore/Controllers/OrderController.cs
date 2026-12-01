@@ -152,11 +152,9 @@ public class OrderController : Controller
             notification = CreateStatusNotification(id, newStatus);
             _db.OrderNotifications.Add(notification);
         }
-        else if (newStatus == OrderStatus.Cancelled || newStatus == OrderStatus.Refunded)
+        else if (newStatus == OrderStatus.Cancelled)
         {
             order.CancelledAtUtc = DateTime.UtcNow;
-            if (newStatus == OrderStatus.Refunded)
-                order.RefundedAtUtc = DateTime.UtcNow;
             notification = CreateStatusNotification(id, newStatus);
             _db.OrderNotifications.Add(notification);
         }
@@ -169,7 +167,6 @@ public class OrderController : Controller
                 OrderStatus.Processing => QuoteStatus.InProduction,
                 OrderStatus.Shipped => QuoteStatus.Shipped,
                 OrderStatus.Cancelled => QuoteStatus.Cancelled,
-                OrderStatus.Refunded => QuoteStatus.Cancelled,
                 _ => null
             };
             if (quoteStatus.HasValue)
@@ -210,21 +207,6 @@ public class OrderController : Controller
         if (!canBeCancelled)
             return BadRequest("Only pending, paid, or processing orders can be cancelled.");
 
-        // Handle refund if payment exists
-        if (!string.IsNullOrEmpty(order.StripePaymentIntentId))
-        {
-            try
-            {
-                var refund = await CreateRefundAsync(order);
-                if (refund.Status is "failed" or "canceled")
-                    return StatusCode(502, "Refund failed; order not cancelled.");
-            }
-            catch (StripeException)
-            {
-                return StatusCode(502, "Refund failed; order not cancelled.");
-            }
-        }
-
         await using var transaction = await _db.Database.BeginTransactionAsync();
         var changed = await _db.Orders.Where(o => o.Id == id)
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.Cancelled)
@@ -264,8 +246,6 @@ public class OrderController : Controller
             // From Shipped
             (OrderStatus.Shipped, OrderStatus.Completed) => true,
 
-            // Any status can be refunded
-            (_, OrderStatus.Refunded) when current != OrderStatus.Refunded => true,
 
             // No other transitions allowed
             _ => false

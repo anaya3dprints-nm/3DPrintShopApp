@@ -14,7 +14,6 @@ namespace ThreeDPrintStore.Data
 		public DbSet<Order> Orders => Set<Order>();
 		public DbSet<OrderItem> OrderItems => Set<OrderItem>();
 		public DbSet<OrderNotification> OrderNotifications => Set<OrderNotification>();
-		public DbSet<CheckoutSubmission> CheckoutSubmissions => Set<CheckoutSubmission>();
 		public DbSet<ProductInventory> ProductInventories => Set<ProductInventory>();
 		public DbSet<StripeWebhookEvent> StripeWebhookEvents => Set<StripeWebhookEvent>();
 		
@@ -22,9 +21,7 @@ namespace ThreeDPrintStore.Data
 		{
 			base.OnModelCreating(modelBuilder);
 			modelBuilder.Entity<Order>().HasIndex(o => o.StripeSessionId).IsUnique();
-			modelBuilder.Entity<Order>().HasIndex(o => o.ActiveCartKey).IsUnique();
 			modelBuilder.Entity<Order>().HasIndex(o => o.PrintRequestId).IsUnique();
-			modelBuilder.Entity<CheckoutSubmission>().HasKey(s => s.Token);
 			modelBuilder.Entity<OrderNotification>().HasIndex(n => new { n.OrderId, n.Kind }).IsUnique();
 			modelBuilder.Entity<ProductInventory>().HasKey(p => p.ProductId);
 			modelBuilder.Entity<StripeWebhookEvent>().HasIndex(e => e.StripeEventId).IsUnique();
