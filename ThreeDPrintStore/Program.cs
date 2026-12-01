@@ -105,6 +105,16 @@ builder.Services.AddSession(options =>
 });
 
 
+builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
+{
+    // Hosting proxies (e.g. Codespaces, Azure) terminate TLS; honor their scheme/host so Stripe return URLs are https.
+    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
+        Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto |
+        Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedHost;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 var app = builder.Build();
 
 if (builder.Configuration.GetValue<bool>("Store:ApplyMigrationsOnStartup"))
@@ -125,6 +135,8 @@ using (var scope = app.Services.CreateScope())
     //ThreeDPrintStore.Data.DbInitializer.Seed(context);
 }**/
 
+
+app.UseForwardedHeaders();
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
