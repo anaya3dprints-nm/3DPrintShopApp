@@ -259,7 +259,6 @@ namespace ThreeDPrintStore.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("FilePath")
-                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("MaterialType")

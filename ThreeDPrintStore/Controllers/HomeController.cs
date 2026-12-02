@@ -41,8 +41,12 @@ namespace ThreeDPrintStore.Controllers
         //activeInventory - variable that stores all the products.
         //return View("Index", activeInventory) - sends the data to your Index.cshtml view.
         //SO the Index page is my catalog, and it displays the list of products coming from the database.
-        public IActionResult Catalog()
+        public async Task<IActionResult> Catalog()
         {
+            var inventory = await _context.ProductInventories.ToListAsync();
+
+            ViewBag.Inventory = inventory;
+
             return View();
         }
 

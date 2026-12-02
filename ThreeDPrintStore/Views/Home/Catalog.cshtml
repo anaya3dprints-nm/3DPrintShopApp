@@ -7,6 +7,9 @@
     <div class="row">
         @foreach (var product in ProductCatalog.Products)
         {
+            var inventory = ((List<ProductInventory>)ViewBag.Inventory)
+        .FirstOrDefault(i => i.ProductId == product.Id);
+
             <div class="col-md-3 mb-4">
                 <div class="card h-100">
                     <img src="~/images/@product.Image" class="card-img-top" alt="@product.Name" />
@@ -14,6 +17,12 @@
                         <h2 class="h5">@product.Name</h2>
                         <p>@product.Description</p>
                         <p>$@((product.PriceCents / 100m).ToString("F2"))</p>
+
+                        <p class="text-success">
+                        <strong>Stock:</strong>
+                        @(inventory?.QuantityAvailable ?? 0)
+                        </p>
+
                         @if (product.MaxQuantity == 5) { <p>Limit 5 per order.</p> }
                         <form asp-controller="Cart" asp-action="AddAjax" method="post" class="add-cart-form">
                             <input type="hidden" name="productId" value="@product.Id" />
