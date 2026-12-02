@@ -37,6 +37,7 @@ public class Order
     [MaxLength(255)] public string? TrackingNumber { get; set; }
     [MaxLength(20)] public string? ShippingCarrier { get; set; }
     public int? PrintRequestId { get; set; }
+    public PrintRequest? PrintRequest { get; set; }
     public DateTime? ShippedAtUtc { get; set; }
     public DateTime? DeliveredAtUtc { get; set; }
     public DateTime? CancelledAtUtc { get; set; }

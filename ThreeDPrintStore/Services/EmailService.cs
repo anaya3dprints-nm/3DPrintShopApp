@@ -27,7 +27,7 @@ namespace ThreeDPrintStore.Services
             {
                 HtmlBody = $@"
                     <h2>Hello {HtmlEncoder.Default.Encode(request.CustomerName)},</h2>
-                    <p>We've reviewed your 3D printing request and calculated your final quote based on your file specifications.</p>
+                    <p>I've reviewed your 3D printing request and calculated your final quote based on your file specifications.</p>
                     
                     <h3>Pricing Breakdown:</h3>
                     <ul>
@@ -77,13 +77,13 @@ namespace ThreeDPrintStore.Services
                 request.CustomerName,
                 request.CustomerEmail));
 
-            message.Subject = "We Received Your 3D Print Request";
+            message.Subject = "I Received Your 3D Print Request";
 
             message.Body = new TextPart("html")
             {
                 Text = $@"
                     <h2>Thank You, {HtmlEncoder.Default.Encode(request.CustomerName)}!</h2>
-                    <p>We have received your custom 3D print request.</p>
+                    <p>I have received your custom 3D print request.</p>
                     <p>I will review the details and send you a quote as soon as possible.</p>
                 "
             };

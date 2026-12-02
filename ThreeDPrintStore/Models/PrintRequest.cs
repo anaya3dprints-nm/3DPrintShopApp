@@ -23,7 +23,7 @@ namespace ThreeDPrintStore.Models
 	
 		public string? ProjectDescription { get; set; }
 		
-		public string? FilePath { get; set; } 
+		public string? FilePath { get; set; } = string.Empty;
 		
 		public string MaterialType { get; set; } = "PLA";
 		

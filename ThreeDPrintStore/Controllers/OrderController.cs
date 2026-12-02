@@ -259,9 +259,7 @@ public class OrderController : Controller
     private static OrderNotification CreateStatusNotification(int orderId, OrderStatus status) =>
         new() { OrderId = orderId, Kind = $"Status:{status}" };
 
-    protected virtual Task<Refund> CreateRefundAsync(Order order) =>
-        new RefundService().CreateAsync(new RefundCreateOptions { PaymentIntent = order.StripePaymentIntentId },
-            new RequestOptions { IdempotencyKey = $"order-refund-{order.Id}" });
+  
 
     // Import this file into Stamps.com (Mail/Batch import) to print labels for orders awaiting shipment.
     [HttpGet]

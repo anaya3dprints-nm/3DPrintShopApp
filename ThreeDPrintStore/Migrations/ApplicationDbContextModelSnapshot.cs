@@ -364,6 +364,15 @@ namespace ThreeDPrintStore.Migrations
                     b.ToTable("StripeWebhookEvents");
                 });
 
+            modelBuilder.Entity("ThreeDPrintStore.Models.Order", b =>
+                {
+                    b.HasOne("ThreeDPrintStore.Models.PrintRequest", "PrintRequest")
+                        .WithMany()
+                        .HasForeignKey("PrintRequestId");
+
+                    b.Navigation("PrintRequest");
+                });
+
             modelBuilder.Entity("ThreeDPrintStore.Models.OrderItem", b =>
                 {
                     b.HasOne("ThreeDPrintStore.Models.Order", null)

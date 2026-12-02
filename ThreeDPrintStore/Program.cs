@@ -122,7 +122,7 @@ if (builder.Configuration.GetValue<bool>("Store:ApplyMigrationsOnStartup"))
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<ThreeDPrintStore.Data.ApplicationDbContext>();
     await db.Database.MigrateAsync();
-    var inventoryService = scope.ServiceProvider.GetRequiredService<IInventoryService>();
+    var inventoryService = scope.ServiceProvider.GetRequiredService<InventoryService>();
     await inventoryService.EnsureAllProductsInitializedAsync();
 }
 

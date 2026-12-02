@@ -7,6 +7,7 @@ using ThreeDPrintStore.Data;
 using ThreeDPrintStore.Models;
 using ThreeDPrintStore.Services;
 
+
 public class QuoteController : Controller
 {
     private readonly ApplicationDbContext _db;
@@ -213,13 +214,11 @@ public class QuoteController : Controller
     }
 
     [HttpGet]
-    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> PayQuote(string? token)
     {
         Response.Headers["Referrer-Policy"] = "no-referrer";
         if (string.IsNullOrEmpty(token) || token.Length != 64) return NotFound();
-        var order = await _db.Orders.Include(o => o.Items).AsNoTracking()
-            .FirstOrDefaultAsync(o => o.CheckoutToken == token && o.PrintRequestId != null);
+        var order = await _db.Orders.Include(o => o.Items).Include(o => o.PrintRequest).ThenInclude(pr => pr.Quote).AsNoTracking().FirstOrDefaultAsync(o => o.CheckoutToken == token && o.PrintRequestId != null);
         if (order == null) return NotFound();
         if (order.Status != OrderStatus.PendingPayment) return RedirectToAction(nameof(QuoteAlreadyPaid));
         var origin = PublicOrigin.Get(_configuration, _environment);
@@ -246,7 +245,14 @@ public class QuoteController : Controller
                         ProductData = new Stripe.Checkout.SessionLineItemPriceDataProductDataOptions { Name = i.Name }
                     }
                 }).ToList(),
-                Metadata = new Dictionary<string, string> { ["order_id"] = order.Id.ToString(), ["order_token"] = order.CheckoutToken },
+                Metadata = new Dictionary<string, string> 
+                { 
+                    ["order_id"] = order.Id.ToString(), 
+                    ["order_token"] = order.CheckoutToken, 
+                    ["request_id"] = order.PrintRequestId?.ToString() ?? "", 
+                    ["quote_id"] = order.PrintRequest?.Quote?.Id.ToString() ?? "" 
+                },
+           
                 CustomerEmail = order.CustomerEmail,
                 ShippingAddressCollection = new Stripe.Checkout.SessionShippingAddressCollectionOptions { AllowedCountries = new List<string> { "US" } },
                 ShippingOptions = new List<Stripe.Checkout.SessionShippingOptionOptions> {
