@@ -38,5 +38,6 @@ namespace ThreeDPrintStore.Models
 
 		[NotMapped]
 		public IFormFile? ReferenceImage { get; set; }
+		public bool PremiumCacheDrop { get; set; }
 	}
 }

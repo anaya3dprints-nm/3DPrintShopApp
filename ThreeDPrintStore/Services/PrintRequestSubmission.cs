@@ -33,6 +33,7 @@ public sealed class PrintRequestSubmission
                 MaterialType = "PLA",
                 FilePath = model,
                 ReferenceImagePath = image,
+                PremiumCacheDrop = input.PremiumCacheDrop,
                 Status = QuoteStatus.PendingReview,
                 SubmittedAt = DateTime.UtcNow
             };

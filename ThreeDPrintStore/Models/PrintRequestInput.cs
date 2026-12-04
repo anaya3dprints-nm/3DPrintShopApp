@@ -15,7 +15,7 @@ public class PrintRequestInput
 
     [Range(1, 4)]
     public int RequestedColorsCount { get; set; } = 1;
-
+    public bool PremiumCacheDrop { get; set; }
     
     public IFormFile? ModelFile { get; set; }
 

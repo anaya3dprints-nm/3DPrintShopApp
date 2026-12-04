@@ -131,7 +131,7 @@ public class QuoteController : Controller
         if (order == null)
         {
             var cents = (long)Math.Round(request.Quote.FinalTotalPrice * 100m, MidpointRounding.AwayFromZero);
-            var shipping = cents >= 5000 ? 0 : 895;
+            var shipping = cents >= 5000 ? 0 : 699;
             order = new Order
             {
                 PrintRequestId = requestId, Status = OrderStatus.PendingPayment, CheckoutOrigin = origin,
@@ -233,10 +233,8 @@ public class QuoteController : Controller
                 if (existing.Status == "open" && !string.IsNullOrEmpty(existing.Url)) return Redirect(existing.Url);
                 previous = existing.Id;
             }
-            var options = new Stripe.Checkout.SessionCreateOptions
-            {
-                Mode = "payment",
-                LineItems = order.Items.Select(i => new Stripe.Checkout.SessionLineItemOptions
+
+                var lineItems = order.Items.Select(i => new Stripe.Checkout.SessionLineItemOptions
                 {
                     Quantity = i.Quantity,
                     PriceData = new Stripe.Checkout.SessionLineItemPriceDataOptions
@@ -244,7 +242,33 @@ public class QuoteController : Controller
                         Currency = "usd", UnitAmount = i.UnitPriceCents,
                         ProductData = new Stripe.Checkout.SessionLineItemPriceDataProductDataOptions { Name = i.Name }
                     }
-                }).ToList(),
+                }).ToList();
+
+                if (order.PrintRequest?.PremiumCacheDrop == true)
+                {
+                    if (order == null) return NotFound();
+                    throw new Exception(
+    $"Request={order.PrintRequestId}, PremiumCacheDrop={order.PrintRequest?.PremiumCacheDrop}");
+                        throw new Exception(
+    $"PremiumCacheDrop = {order.PrintRequest?.PremiumCacheDrop}");
+                    lineItems.Add(new Stripe.Checkout.SessionLineItemOptions
+                    {
+                        Quantity = 1,
+                        PriceData = new Stripe.Checkout.SessionLineItemPriceDataOptions
+                        {
+                            Currency = "usd",
+                            UnitAmount = 1000,
+                            ProductData = new Stripe.Checkout.SessionLineItemPriceDataProductDataOptions
+                            {
+                                Name = "Premium Cache Drop"
+                            }
+                        }
+                    });
+                }
+            var options = new Stripe.Checkout.SessionCreateOptions
+            {
+                Mode = "payment",
+                LineItems = lineItems,
                 Metadata = new Dictionary<string, string> 
                 { 
                     ["order_id"] = order.Id.ToString(), 
@@ -252,6 +276,8 @@ public class QuoteController : Controller
                     ["request_id"] = order.PrintRequestId?.ToString() ?? "", 
                     ["quote_id"] = order.PrintRequest?.Quote?.Id.ToString() ?? "" 
                 },
+
+                
            
                 CustomerEmail = order.CustomerEmail,
                 ShippingAddressCollection = new Stripe.Checkout.SessionShippingAddressCollectionOptions { AllowedCountries = new List<string> { "US" } },

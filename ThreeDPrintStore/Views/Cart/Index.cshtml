@@ -51,7 +51,7 @@
         <div class="form-check">
             <input class="form-check-input" type="checkbox" id="includeCacheDrop" name="includeCacheDrop" value="true" onchange="updateCartTotal()">
             <label class="form-check-label fw-bold text-primary" for="includeCacheDrop">
-                Add Premium Cache Drop (+$5.00)
+                Add Premium Cache Drop (+$10.00)
             </label>
         </div>
         <div id="premiumFields" style="display:none;">
@@ -113,7 +113,7 @@
         document.getElementById('premiumFields').style.display = checkbox.checked ? 'block' : 'none';
 
         const baseSubtotal = parseFloat(subtotalEl.getAttribute('data-base-subtotal'));
-        const addOn = checkbox.checked ? 5.00 : 0.00;
+        const addOn = checkbox.checked ? 10.00 : 0.00;
         const newSubtotal = baseSubtotal + addOn;
 
         subtotalEl.textContent = newSubtotal.toFixed(2);

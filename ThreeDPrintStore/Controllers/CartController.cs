@@ -110,7 +110,7 @@ public class CartController : Controller
 
         var domain = $"{Request.Scheme}://{Request.Host}";
         var subtotal = cart.Sum(i => ProductCatalog.Find(i.ProductId)!.PriceCents * i.Quantity) + (includeCacheDrop ? 500 : 0);
-        var shipping = subtotal >= 5000 ? 0 : 895;
+        var shipping = subtotal >= 5000 ? 0 : 699;
 
         var order = new Order
         {
@@ -139,7 +139,7 @@ public class CartController : Controller
 
             var lines = order.Items.Select(i => CreateLineItem(i.Name, i.UnitPriceCents, i.Quantity)).ToList();
             if (order.PremiumCacheDrop)
-                lines.Add(CreateLineItem("Premium Cache Drop", 500, 1));
+                lines.Add(CreateLineItem("Premium Cache Drop", 1000, 1));
 
             var options = new SessionCreateOptions
             {

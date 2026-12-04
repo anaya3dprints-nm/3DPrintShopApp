@@ -265,6 +265,9 @@ namespace ThreeDPrintStore.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("PremiumCacheDrop")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("ProjectDescription")
                         .IsRequired()
                         .HasColumnType("TEXT");
