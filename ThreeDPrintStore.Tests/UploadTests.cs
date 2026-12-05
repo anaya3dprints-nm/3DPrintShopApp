@@ -3,8 +3,11 @@ using System.Net.Http.Json;
 using System.Text;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using ThreeDPrintStore.Data;
 using ThreeDPrintStore.Services;
 using Xunit;
 
@@ -12,6 +15,39 @@ namespace ThreeDPrintStore.Tests;
 
 public class UploadTests
 {
+    [Fact]
+    public async Task Api_requires_permission_and_records_server_confirmation_time()
+    {
+        using var factory = new StoreFactory();
+        using var client = factory.CreateStoreClient();
+        factory.InitializeDatabase();
+        var antiforgery = await client.GetFromJsonAsync<Antiforgery>("/api/PrintRequests/antiforgery");
+        Assert.NotNull(antiforgery);
+
+        MultipartFormDataContent Form(bool confirmed)
+        {
+            var form = new MultipartFormDataContent();
+            form.Add(new StringContent(antiforgery.Token), antiforgery.FormFieldName);
+            form.Add(new StringContent("Customer"), "CustomerName");
+            form.Add(new StringContent("customer@example.com"), "CustomerEmail");
+            form.Add(new StringContent("A project"), "ProjectDescription");
+            form.Add(new StringContent("1"), "RequestedColorsCount");
+            if (confirmed) form.Add(new StringContent("true"), "FilePermissionConfirmed");
+            return form;
+        }
+
+        using var denied = Form(false);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/PrintRequests/submit", denied)).StatusCode);
+        using var accepted = Form(true);
+        var before = DateTime.UtcNow;
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/PrintRequests/submit", accepted)).StatusCode);
+        var after = DateTime.UtcNow;
+        using var scope = factory.Services.CreateScope();
+        var request = await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().PrintRequests.SingleAsync();
+        Assert.True(request.FilePermissionConfirmed);
+        Assert.InRange(request.FilePermissionConfirmedAtUtc!.Value, before, after);
+    }
+
     [Fact]
     public async Task Api_requires_antiforgery_and_rejects_bad_extension_and_invalid_fields()
     {
@@ -27,6 +63,7 @@ public class UploadTests
         form.Add(new StringContent("customer@example.com"), "CustomerEmail");
         form.Add(new StringContent("A project"), "ProjectDescription");
         form.Add(new StringContent("1"), "RequestedColorsCount");
+        form.Add(new StringContent("true"), "FilePermissionConfirmed");
         form.Add(new ByteArrayContent(Encoding.UTF8.GetBytes("malicious content")), "ModelFile", "model.exe");
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync("/api/PrintRequests/submit", form)).StatusCode);
     }

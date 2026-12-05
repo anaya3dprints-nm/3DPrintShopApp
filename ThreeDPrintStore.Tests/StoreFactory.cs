@@ -121,6 +121,7 @@ public sealed class StoreFactory : WebApplicationFactory<CartController>
             return Task.CompletedTask;
         }
         public Task SendSubmissionConfirmationAsync(PrintRequest request) => Task.CompletedTask;
+        public Task SendSubmissionNotificationAsync(PrintRequest request) => Task.CompletedTask;
         public Task SendOrderStatusNotificationAsync(Order order, OrderStatus status)
         {
             if (OrderStatusEmailFailure is { } exception) throw exception;

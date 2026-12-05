@@ -235,6 +235,7 @@ public class StripeWebhookService
             var items = await _db.OrderItems.Where(i => i.OrderId == orderId).ToListAsync();
             foreach (var item in items)
             {
+                if (order.PrintRequestId != null) continue;
                 var inventoryUpdated = await _db.ProductInventories
                     .Where(p => p.ProductId == item.ProductId)
                     .ExecuteUpdateAsync(s => s

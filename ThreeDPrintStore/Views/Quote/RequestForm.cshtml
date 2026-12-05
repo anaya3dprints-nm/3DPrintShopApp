@@ -77,35 +77,35 @@
                 <br />
                 <div class="card mb-3 p-3 border-primary">
         <div class="form-check">
-            <input class="form-check-input" type="checkbox" id="includeCacheDrop" name="includeCacheDrop" value="true" onchange="updateCartTotal()">
-            <label class="form-check-label fw-bold text-primary" for="includeCacheDrop">
+            <input asp-for="PremiumCacheDrop" class="form-check-input" />
+            <label class="form-check-label fw-bold text-primary" asp-for="PremiumCacheDrop">
                 Add Premium Cache Drop (+$10.00)
             </label>
         </div>
-        <div id="premiumFields" style="display:none;">
+        <div id="premiumFields">
 
     <div class="mb-3">
-        <label class="form-label">
+        <label asp-for="SponsorName" class="form-label">
             Sponsor Name
         </label>
-        <input class="form-control"
-               name="SponsorName" maxlength="100" />
+        <input asp-for="SponsorName" class="form-control" />
+        <span asp-validation-for="SponsorName" class="text-danger"></span>
     </div>
 
     <div class="mb-3">
-        <label class="form-label">
+        <label asp-for="SocialHandle" class="form-label">
             Social Media Handle
         </label>
-        <input class="form-control"
-               name="SocialHandle" maxlength="100" />
+        <input asp-for="SocialHandle" class="form-control" />
+        <span asp-validation-for="SocialHandle" class="text-danger"></span>
     </div>
 
     <div class="mb-3">
-        <label class="form-label">
+        <label asp-for="SponsorMessage" class="form-label">
             Message
         </label>
-        <textarea class="form-control"
-                  name="SponsorMessage" maxlength="500"></textarea>
+        <textarea asp-for="SponsorMessage" class="form-control"></textarea>
+        <span asp-validation-for="SponsorMessage" class="text-danger"></span>
     </div>
 
 </div>
@@ -114,6 +114,14 @@
         </small>
     </div>
 
+                <div class="mb-3">
+                    <div class="form-check">
+                        <input asp-for="FilePermissionConfirmed" class="form-check-input" required />
+                        <label asp-for="FilePermissionConfirmed" class="form-check-label">I have permission to print this file</label>
+                    </div>
+                    <div class="form-text">I own the design or have the creator's permission, and I hold the print shop harmless for rights issues.</div>
+                    <span asp-validation-for="FilePermissionConfirmed" class="text-danger"></span>
+                </div>
 
                 <button type="submit"
                         class="btn btn-primary">
@@ -123,5 +131,18 @@
             </form>
 
         </div>
+
     </div>
 </div>
+
+@section Scripts {
+    <script>
+        const premiumCheckbox = document.getElementById('PremiumCacheDrop');
+        const premiumFields = document.getElementById('premiumFields');
+        function updatePremiumFields() {
+            premiumFields.hidden = !premiumCheckbox.checked;
+        }
+        premiumCheckbox.addEventListener('change', updatePremiumFields);
+        updatePremiumFields();
+    </script>
+}
