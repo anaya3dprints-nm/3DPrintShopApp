@@ -13,12 +13,17 @@ public class PrintRequestsController : ControllerBase
     private readonly ApplicationDbContext _db;
     private readonly IWebHostEnvironment _environment;
     private readonly IConfiguration _configuration;
+    private readonly IEmailService _emailService;
+    private readonly ILogger<PrintRequestsController> _logger;
 
-    public PrintRequestsController(ApplicationDbContext db, IWebHostEnvironment environment, IConfiguration configuration)
+    public PrintRequestsController(ApplicationDbContext db, IWebHostEnvironment environment, IConfiguration configuration,
+        IEmailService emailService, ILogger<PrintRequestsController> logger)
     {
         _db = db;
         _environment = environment;
         _configuration = configuration;
+        _emailService = emailService;
+        _logger = logger;
     }
 
     [HttpGet("antiforgery")]
@@ -38,6 +43,10 @@ public class PrintRequestsController : ControllerBase
         try
         {
             var request = await new PrintRequestSubmission(_db, _environment, _configuration).SaveAsync(input, cancellationToken);
+            try { await _emailService.SendSubmissionConfirmationAsync(request); }
+            catch (Exception ex) { _logger.LogError(ex, "Submission confirmation failed for request {RequestId}", request.Id); }
+            try { await _emailService.SendSubmissionNotificationAsync(request); }
+            catch (Exception ex) { _logger.LogError(ex, "Shop notification failed for request {RequestId}; review it in the admin requests page", request.Id); }
             return Ok(new { message = "Print request submitted successfully!", requestId = request.Id });
         }
         catch (InvalidDataException ex)

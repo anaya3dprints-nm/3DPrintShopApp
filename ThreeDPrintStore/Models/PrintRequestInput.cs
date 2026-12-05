@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ThreeDPrintStore.Models;
 
-public class PrintRequestInput
+public class PrintRequestInput : IValidatableObject
 {
     [Required, StringLength(100)]
     public string CustomerName { get; set; } = "";
@@ -16,8 +16,23 @@ public class PrintRequestInput
     [Range(1, 4)]
     public int RequestedColorsCount { get; set; } = 1;
     public bool PremiumCacheDrop { get; set; }
+    [StringLength(100)]
+    public string? SponsorName { get; set; }
+    [StringLength(100)]
+    public string? SocialHandle { get; set; }
+    [StringLength(500)]
+    public string? SponsorMessage { get; set; }
     
     public IFormFile? ModelFile { get; set; }
 
     public IFormFile? ReferenceImage { get; set; }
+
+    public bool FilePermissionConfirmed { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!FilePermissionConfirmed)
+            yield return new ValidationResult("You must confirm that you have permission to print this file.",
+                new[] { nameof(FilePermissionConfirmed) });
+    }
 }

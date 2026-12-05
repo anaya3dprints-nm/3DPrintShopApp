@@ -39,5 +39,10 @@ namespace ThreeDPrintStore.Models
 		[NotMapped]
 		public IFormFile? ReferenceImage { get; set; }
 		public bool PremiumCacheDrop { get; set; }
+		[MaxLength(100)] public string? SponsorName { get; set; }
+		[MaxLength(100)] public string? SocialHandle { get; set; }
+		[MaxLength(500)] public string? SponsorMessage { get; set; }
+		public bool FilePermissionConfirmed { get; set; }
+		public DateTime? FilePermissionConfirmedAtUtc { get; set; }
 	}
 }

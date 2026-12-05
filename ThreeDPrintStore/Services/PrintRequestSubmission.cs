@@ -16,6 +16,8 @@ public sealed class PrintRequestSubmission
 
     public async Task<PrintRequest> SaveAsync(PrintRequestInput input, CancellationToken cancellationToken)
     {
+        if (!input.FilePermissionConfirmed)
+            throw new InvalidDataException("You must confirm that you have permission to print this file.");
         string? model = null;
         string? image = null;
         try
@@ -24,6 +26,7 @@ public sealed class PrintRequestSubmission
                 model = await _uploads.SaveAsync(input.ModelFile!, false, cancellationToken);
             if (input.ReferenceImage is { Length: >= 0 })
                 image = await _uploads.SaveAsync(input.ReferenceImage, true, cancellationToken);
+            var submittedAt = DateTime.UtcNow;
             var request = new PrintRequest
             {
                 CustomerName = input.CustomerName.Trim(),
@@ -34,8 +37,13 @@ public sealed class PrintRequestSubmission
                 FilePath = model,
                 ReferenceImagePath = image,
                 PremiumCacheDrop = input.PremiumCacheDrop,
+                SponsorName = input.PremiumCacheDrop ? input.SponsorName?.Trim() : null,
+                SocialHandle = input.PremiumCacheDrop ? input.SocialHandle?.Trim() : null,
+                SponsorMessage = input.PremiumCacheDrop ? input.SponsorMessage?.Trim() : null,
+                FilePermissionConfirmed = true,
+                FilePermissionConfirmedAtUtc = submittedAt,
                 Status = QuoteStatus.PendingReview,
-                SubmittedAt = DateTime.UtcNow
+                SubmittedAt = submittedAt
             };
             _db.PrintRequests.Add(request);
             await _db.SaveChangesAsync(cancellationToken);

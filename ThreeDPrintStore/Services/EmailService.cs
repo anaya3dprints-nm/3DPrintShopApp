@@ -25,26 +25,7 @@ namespace ThreeDPrintStore.Services
 
             var bodyBuilder = new BodyBuilder
             {
-                HtmlBody = $@"
-                    <h2>Hello {HtmlEncoder.Default.Encode(request.CustomerName)},</h2>
-                    <p>I've reviewed your 3D printing request and calculated your final quote based on your file specifications.</p>
-                    
-                    <h3>Pricing Breakdown:</h3>
-                    <ul>
-                        <li><strong>Filament Weight:</strong> {quote.FilamentGrams}g (${quote.MaterialSubtotal:N2})</li>
-                        <li><strong>Machine Print Time:</strong> {quote.EstimatedPrintHours} hrs (${quote.LaborMachineSubtotal:N2})</li>
-                        <li><strong>Color Count Surcharge:</strong> {quote.ColorCount} colors (${quote.MultiColorSurcharge:N2})</li>
-                        <li><strong>Handling & Setup:</strong> ${quote.BaseHandlingFee:N2}</li>
-                    </ul>
-                    
-                    <h3>Total Price: ${quote.FinalTotalPrice:N2}</h3>
-                    <p>US shipping is added at checkout ($8.95, free when the quote is $50 or more).</p>
-                    
-                    <p>Ready to move forward? Click the link below to securely complete your payment via Stripe and kick off production:</p>
-                    <p><a href='{HtmlEncoder.Default.Encode(stripeCheckoutUrl)}' style='background: #4F46E5; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;'>Pay Now & Start Printing</a></p>
-                    
-                    <p>Thank you for choosing Anaya 3D Prints!</p>
-                "
+                HtmlBody = QuoteEmailTemplate.QuoteDetails(request, quote, stripeCheckoutUrl)
             };
 
             message.Body = bodyBuilder.ToMessageBody();
@@ -84,6 +65,7 @@ namespace ThreeDPrintStore.Services
                 Text = $@"
                     <h2>Thank You, {HtmlEncoder.Default.Encode(request.CustomerName)}!</h2>
                     <p>I have received your custom 3D print request.</p>
+                    {QuoteEmailTemplate.RequestDetails(request)}
                     <p>I will review the details and send you a quote as soon as possible.</p>
                 "
             };
@@ -103,6 +85,26 @@ namespace ThreeDPrintStore.Services
             await client.DisconnectAsync(true);
 
            
+        }
+
+        public async Task SendSubmissionNotificationAsync(PrintRequest request)
+        {
+            var message = new MimeMessage();
+            message.From.Add(new MailboxAddress("Anaya 3D Prints", RequiredEmailSetting("SenderEmail")));
+            var recipient = _configuration["EmailSettings:QuoteRequestRecipient"];
+            message.To.Add(MailboxAddress.Parse(string.IsNullOrWhiteSpace(recipient) ? RequiredEmailSetting("SenderEmail") : recipient));
+            message.ReplyTo.Add(new MailboxAddress(request.CustomerName, request.CustomerEmail));
+            message.Subject = $"New 3D print request #{request.Id}";
+            message.Body = new TextPart("html")
+            {
+                Text = QuoteEmailTemplate.RequestDetails(request) +
+                       "<p>Sign in to the admin requests page to review the request, download uploaded files, and generate a quote.</p>"
+            };
+            using var client = new SmtpClient();
+            await client.ConnectAsync(RequiredEmailSetting("Host"), EmailPort(), MailKit.Security.SecureSocketOptions.StartTls);
+            await client.AuthenticateAsync(RequiredEmailSetting("Username"), RequiredEmailSetting("Password"));
+            await client.SendAsync(message);
+            await client.DisconnectAsync(true);
         }
 
         public async Task SendOrderStatusNotificationAsync(Order order, OrderStatus status)

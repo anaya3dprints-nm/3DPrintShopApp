@@ -18,7 +18,10 @@ customer uploads.
   in the repository. Set `StripeSettings__SecretKey`, `Stripe__WebhookSecret`,
   `EmailSettings__Username`, `EmailSettings__Password`, and
   `EmailSettings__SenderEmail`. Configure `EmailSettings__Host` and
-  `EmailSettings__Port` for the SMTP provider.
+  `EmailSettings__Port` for the SMTP provider. Set
+  `EmailSettings__QuoteRequestRecipient` to the shop mailbox for request
+  notifications (defaults to the sender address). Monitor application logs
+  for email failures; submitted requests remain available in the admin page.
 - Set `Store__PublicOrigin` to the canonical HTTPS origin of the site, without a
   path for custom-quote payment links. Cart Stripe Checkout return URLs use the
   current request host and scheme. Configure a real HTTPS endpoint and a
@@ -66,11 +69,17 @@ customer uploads.
   paid-event handling, email, and the admin workflow with Stripe test mode
   before accepting real payments.
 
-Custom quotes: after generating a quote, **Send Quote to Customer** creates one
-order for the request (quote price plus the standard US shipping rate) and emails
+Custom quotes: request notifications list the details and whether files were
+uploaded; download files securely from the admin request page. Review the
+customer's permission confirmation and its UTC timestamp in the request or
+notification; older requests may not have a recorded confirmation. Review the
+request and enter slicer inputs to generate a quote. **Send Quote to Customer** creates one
+order for the request (quote price, the optional $10 Premium Cache Drop, and
+the standard US shipping rate) and emails
 a private payment link (`/Quote/PayQuote`). Sending again re-emails the same link.
 Payment is confirmed by the same Stripe webhook as cart orders, and the order then
-follows the normal flow below.
+follows the normal flow below. Older premium quote orders without the add-on in
+their stored totals are blocked from checkout and require manual reconciliation.
 
 Fulfilment: on the admin **Orders** page, export orders to ship as CSV and import
 it into Stamps.com to print labels, then enter the carrier and tracking number

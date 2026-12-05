@@ -7,6 +7,7 @@ namespace ThreeDPrintStore.Services
     {
         public Task SendEmailAsync(PrintRequest request, PrintQuote quote, string stripeCheckoutUrl); //SendQuoteEmailAsync
         public Task SendSubmissionConfirmationAsync(PrintRequest request);
+        public Task SendSubmissionNotificationAsync(PrintRequest request);
         public Task SendOrderStatusNotificationAsync(Order order, OrderStatus status);
     }
 }

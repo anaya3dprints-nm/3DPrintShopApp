@@ -28,6 +28,18 @@
             <strong>Colors:</strong>
             @Model.RequestedColorsCount
         </p>
+        <p><strong>Permission to print:</strong>
+            @(Model.FilePermissionConfirmed && Model.FilePermissionConfirmedAtUtc.HasValue
+                ? $"Confirmed ({Model.FilePermissionConfirmedAtUtc.Value:yyyy-MM-dd HH:mm:ss} UTC)"
+                : "Not recorded")
+        </p>
+        <p><strong>Premium Cache Drop:</strong> @(Model.PremiumCacheDrop ? "Yes (+$10.00)" : "No")</p>
+        @if (Model.PremiumCacheDrop)
+        {
+            <p><strong>Sponsor name:</strong> @Model.SponsorName</p>
+            <p><strong>Social handle:</strong> @Model.SocialHandle</p>
+            <p><strong>Message:</strong> @Model.SponsorMessage</p>
+        }
 
         <p>
             <strong>Material:</strong>
@@ -112,8 +124,12 @@ else if (Model.Quote != null)
             <p><strong>Labor & Machine:</strong> @Model.Quote.LaborMachineSubtotal.ToString("C")</p>
             <p><strong>Multicolor Surcharge:</strong> @Model.Quote.MultiColorSurcharge.ToString("C")</p>
             <p><strong>Base Handling Fee:</strong> @Model.Quote.BaseHandlingFee.ToString("C")</p>
+            @if (Model.PremiumCacheDrop)
+            {
+                <p><strong>Premium Cache Drop:</strong> $10.00</p>
+            }
             <hr />
-            <h4>Total Price: @Model.Quote.FinalTotalPrice.ToString("C")</h4>
+            <h4>Subtotal: @((Model.Quote.FinalTotalPrice + (Model.PremiumCacheDrop ? ThreeDPrintStore.Models.QuotePricing.PremiumCacheDropPrice : 0m)).ToString("C"))</h4>
         </div>
     </div>
     

@@ -261,6 +261,12 @@ namespace ThreeDPrintStore.Migrations
                     b.Property<string>("FilePath")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("FilePermissionConfirmed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("FilePermissionConfirmedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("MaterialType")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -277,6 +283,18 @@ namespace ThreeDPrintStore.Migrations
 
                     b.Property<int>("RequestedColorsCount")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("SocialHandle")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SponsorMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SponsorName")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
 
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");

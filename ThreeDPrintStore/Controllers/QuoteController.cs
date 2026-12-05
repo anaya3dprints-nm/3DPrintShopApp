@@ -51,6 +51,8 @@ public class QuoteController : Controller
         }
         try { await _emailService.SendSubmissionConfirmationAsync(request); }
         catch (Exception ex) { _logger.LogError(ex, "Submission confirmation failed for request {RequestId}", request.Id); }
+        try { await _emailService.SendSubmissionNotificationAsync(request); }
+        catch (Exception ex) { _logger.LogError(ex, "Shop notification failed for request {RequestId}; review it in the admin requests page", request.Id); }
         return RedirectToAction(nameof(ThankYou));
     }
 
@@ -97,7 +99,8 @@ public class QuoteController : Controller
         var labor = input.EstimatedPrintHours * input.HourlyMachineRate;
         var colors = (input.ColorCount - 1) * input.MultiColorFeePerColor;
         var total = Math.Round(material + labor + colors + input.BaseHandlingFee, 2, MidpointRounding.AwayFromZero);
-        if (total < 0.50m || total > 999999.99m) return BadRequest("Quote total is outside the supported range.");
+        if (total < 0.50m || total + (request.PremiumCacheDrop ? QuotePricing.PremiumCacheDropPrice : 0m) > 999999.99m)
+            return BadRequest("Quote total is outside the supported range.");
         _db.PrintQuotes.Add(new PrintQuote
         {
             PrintRequestId = request.Id, FilamentGrams = input.FilamentGrams, EstimatedPrintHours = input.EstimatedPrintHours,
@@ -131,14 +134,19 @@ public class QuoteController : Controller
         if (order == null)
         {
             var cents = (long)Math.Round(request.Quote.FinalTotalPrice * 100m, MidpointRounding.AwayFromZero);
-            var shipping = cents >= 5000 ? 0 : 699;
+            var subtotal = cents + (request.PremiumCacheDrop ? QuotePricing.PremiumCacheDropCents : 0);
+            var shipping = subtotal >= 5000 ? 0 : 699;
             order = new Order
             {
                 PrintRequestId = requestId, Status = OrderStatus.PendingPayment, CheckoutOrigin = origin,
                 CheckoutToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
-                SubtotalCents = cents, ShippingCents = shipping, TotalCents = cents + shipping, CustomerEmail = request.CustomerEmail,
+                SubtotalCents = subtotal, ShippingCents = shipping, TotalCents = subtotal + shipping, CustomerEmail = request.CustomerEmail,
+                PremiumCacheDrop = request.PremiumCacheDrop, SponsorName = request.SponsorName,
+                SocialHandle = request.SocialHandle, SponsorMessage = request.SponsorMessage,
                 Items = { new OrderItem { ProductId = 0, Name = $"Custom 3D print (request #{request.Id})", UnitPriceCents = cents, Quantity = 1 } }
             };
+            if (request.PremiumCacheDrop)
+                order.Items.Add(new OrderItem { Name = "Premium Cache Drop", UnitPriceCents = QuotePricing.PremiumCacheDropCents, Quantity = 1 });
             _db.Orders.Add(order);
             try { await _db.SaveChangesAsync(); }
             catch (DbUpdateException)
@@ -150,6 +158,8 @@ public class QuoteController : Controller
             }
         }
         if (order.Status != OrderStatus.PendingPayment) return Conflict("This quote has already been paid.");
+        if (request.PremiumCacheDrop && !order.PremiumCacheDrop)
+            return Conflict("This older premium quote needs manual reconciliation before payment.");
 
         try
         {
@@ -221,6 +231,8 @@ public class QuoteController : Controller
         var order = await _db.Orders.Include(o => o.Items).Include(o => o.PrintRequest).ThenInclude(pr => pr.Quote).AsNoTracking().FirstOrDefaultAsync(o => o.CheckoutToken == token && o.PrintRequestId != null);
         if (order == null) return NotFound();
         if (order.Status != OrderStatus.PendingPayment) return RedirectToAction(nameof(QuoteAlreadyPaid));
+        if (order.PrintRequest?.PremiumCacheDrop == true && !order.PremiumCacheDrop)
+            return Conflict("This older premium quote needs manual reconciliation. Please contact the store.");
         var origin = PublicOrigin.Get(_configuration, _environment);
         if (origin == null) return StatusCode(503, "Payment is unavailable: public origin is not configured.");
         try
@@ -234,37 +246,16 @@ public class QuoteController : Controller
                 previous = existing.Id;
             }
 
-                var lineItems = order.Items.Select(i => new Stripe.Checkout.SessionLineItemOptions
+            var lineItems = order.Items.Select(i => new Stripe.Checkout.SessionLineItemOptions
+            {
+                Quantity = i.Quantity,
+                PriceData = new Stripe.Checkout.SessionLineItemPriceDataOptions
                 {
-                    Quantity = i.Quantity,
-                    PriceData = new Stripe.Checkout.SessionLineItemPriceDataOptions
-                    {
-                        Currency = "usd", UnitAmount = i.UnitPriceCents,
-                        ProductData = new Stripe.Checkout.SessionLineItemPriceDataProductDataOptions { Name = i.Name }
-                    }
-                }).ToList();
-
-                if (order.PrintRequest?.PremiumCacheDrop == true)
-                {
-                    if (order == null) return NotFound();
-                    throw new Exception(
-    $"Request={order.PrintRequestId}, PremiumCacheDrop={order.PrintRequest?.PremiumCacheDrop}");
-                        throw new Exception(
-    $"PremiumCacheDrop = {order.PrintRequest?.PremiumCacheDrop}");
-                    lineItems.Add(new Stripe.Checkout.SessionLineItemOptions
-                    {
-                        Quantity = 1,
-                        PriceData = new Stripe.Checkout.SessionLineItemPriceDataOptions
-                        {
-                            Currency = "usd",
-                            UnitAmount = 1000,
-                            ProductData = new Stripe.Checkout.SessionLineItemPriceDataProductDataOptions
-                            {
-                                Name = "Premium Cache Drop"
-                            }
-                        }
-                    });
+                    Currency = "usd", UnitAmount = i.UnitPriceCents,
+                    ProductData = new Stripe.Checkout.SessionLineItemPriceDataProductDataOptions { Name = i.Name }
                 }
+            }).ToList();
+
             var options = new Stripe.Checkout.SessionCreateOptions
             {
                 Mode = "payment",
