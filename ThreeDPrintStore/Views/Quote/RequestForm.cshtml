@@ -17,7 +17,7 @@
                   method="post"
                   enctype="multipart/form-data">
 
-                <div asp-validation-summary="All" class="text-danger"></div>
+                <div asp-validation-summary="ModelOnly" class="text-danger"></div>
                 <div class="mb-3">
                     <label asp-for="CustomerName" class="form-label"></label>
                     <input asp-for="CustomerName" class="form-control" />
@@ -60,73 +60,120 @@
                            class="form-control" />
                     <span asp-validation-for="RequestedColorsCount" class="text-danger"></span>
                 </div>
+
                 <div class="mb-3">
-                <label class="form-label">Upload STL, 3MF, or OBJ File (Optional)</label>
-                <input asp-for="ModelFile" type="file"
-                    class="form-control"
-                    accept=".stl,.3mf,.obj" />
-                <div class="form-text">Maximum model size: 25 MB.</div>
-                <span asp-validation-for="ModelFile" class="text-danger"></span>
-                </div>
-                <div class="mb-3">
-                    <label asp-for="ReferenceImage" class="form-label">Upload Reference Image (Optional)</label>
-                    <input asp-for="ReferenceImage" type="file" class="form-control" accept=".jpg,.jpeg,.png,.webp" />
-                    <div class="form-text">Accepted formats: JPG, PNG, WebP, up to 5 MB.</div>
-                    <span asp-validation-for="ReferenceImage" class="text-danger"></span>
-                </div>
-                <br />
-                <div class="card mb-3 p-3 border-primary">
-        <div class="form-check">
-            <input asp-for="PremiumCacheDrop" class="form-check-input" />
-            <label class="form-check-label fw-bold text-primary" asp-for="PremiumCacheDrop">
-                Add Premium Cache Drop (+$10.00)
-            </label>
-        </div>
-        <div id="premiumFields">
+    <label asp-for="ModelFile" class="form-label">
+        Upload STL, 3MF, or OBJ File (Optional)
+    </label>
 
-    <div class="mb-3">
-        <label asp-for="SponsorName" class="form-label">
-            Sponsor Name
-        </label>
-        <input asp-for="SponsorName" class="form-control" />
-        <span asp-validation-for="SponsorName" class="text-danger"></span>
-    </div>
+    <input asp-for="ModelFile"
+           type="file"
+           class="form-control"
+           accept=".stl,.3mf,.obj" />
 
-    <div class="mb-3">
-        <label asp-for="SocialHandle" class="form-label">
-            Social Media Handle
-        </label>
-        <input asp-for="SocialHandle" class="form-control" />
-        <span asp-validation-for="SocialHandle" class="text-danger"></span>
-    </div>
+    <small class="text-muted">
+        Maximum model size: 25 MB.
+    </small>
 
-    <div class="mb-3">
-        <label asp-for="SponsorMessage" class="form-label">
-            Message
-        </label>
-        <textarea asp-for="SponsorMessage" class="form-control"></textarea>
-        <span asp-validation-for="SponsorMessage" class="text-danger"></span>
-    </div>
-
+    <span asp-validation-for="ModelFile" class="text-danger"></span>
 </div>
-        <small class="text-muted">
-            Sponsor a hidden 3-inch community 3D model, get a copy with your order, and receive a social media shout-out.
-        </small>
+
+<div id="permissionSection" class="mt-3">
+    <div class="form-check">
+        <input asp-for="FilePermissionConfirmed"
+               type="checkbox"
+               class="form-check-input" />
+
+        <label asp-for="FilePermissionConfirmed"
+               class="form-check-label">
+            I confirm that I created this 3D model or have permission from the creator to have it printed.
+        </label>
     </div>
 
-                <div class="mb-3">
-                    <div class="form-check">
-                        <input asp-for="FilePermissionConfirmed" class="form-check-input" required />
-                        <label asp-for="FilePermissionConfirmed" class="form-check-label">I have permission to print this file</label>
-                    </div>
-                    <div class="form-text">I own the design or have the creator's permission, and I hold the print shop harmless for rights issues.</div>
-                    <span asp-validation-for="FilePermissionConfirmed" class="text-danger"></span>
-                </div>
+    <small class="text-muted d-block mt-1">
+        I certify that I have the necessary rights or authorization to request a physical print of this model.
+    </small>
 
-                <button type="submit"
-                        class="btn btn-primary">
-                    Submit Request
-                </button>
+    <span asp-validation-for="FilePermissionConfirmed"
+          class="text-danger"></span>
+</div>
+
+<div class="mb-3 mt-3">
+    <label asp-for="ReferenceImage" class="form-label">
+        Upload Reference Image (Optional)
+    </label>
+
+    <input asp-for="ReferenceImage"
+           type="file"
+           class="form-control"
+           accept=".jpg,.jpeg,.png,.webp" />
+
+    <div class="form-text">
+        Accepted formats: JPG, PNG, WebP, up to 5 MB.
+    </div>
+
+    <span asp-validation-for="ReferenceImage"
+          class="text-danger"></span>
+</div>
+
+<div class="card mb-3 p-3 border-primary">
+    <div class="form-check">
+        <input asp-for="PremiumCacheDrop"
+               class="form-check-input" />
+
+        <label asp-for="PremiumCacheDrop"
+               class="form-check-label fw-bold text-primary">
+            Add Premium Cache Drop (+$10.00)
+        </label>
+    </div>
+
+    <div id="premiumFields">
+        <div class="mb-3">
+            <label asp-for="SponsorName" class="form-label">
+                Sponsor Name
+            </label>
+
+            <input asp-for="SponsorName"
+                   class="form-control" />
+
+            <span asp-validation-for="SponsorName"
+                  class="text-danger"></span>
+        </div>
+
+        <div class="mb-3">
+            <label asp-for="SocialHandle" class="form-label">
+                Social Media Handle
+            </label>
+
+            <input asp-for="SocialHandle"
+                   class="form-control" />
+
+            <span asp-validation-for="SocialHandle"
+                  class="text-danger"></span>
+        </div>
+
+        <div class="mb-3">
+            <label asp-for="SponsorMessage"
+                   class="form-label">
+                Message
+            </label>
+
+            <textarea asp-for="SponsorMessage"
+                      class="form-control"></textarea>
+
+            <span asp-validation-for="SponsorMessage"
+                  class="text-danger"></span>
+        </div>
+    </div>
+
+    <small class="text-muted">
+        Sponsor a hidden 3-inch community 3D model, get a copy with your order, and receive a social media shout-out.
+    </small>
+</div>
+
+<button type="submit" class="btn btn-primary">
+    Submit Request
+</button>
 
             </form>
 
@@ -135,14 +182,33 @@
     </div>
 </div>
 
-@section Scripts {
+@section Scripts
+{
+    <partial name="_ValidationScriptsPartial" />
+
     <script>
-        const premiumCheckbox = document.getElementById('PremiumCacheDrop');
-        const premiumFields = document.getElementById('premiumFields');
-        function updatePremiumFields() {
-            premiumFields.hidden = !premiumCheckbox.checked;
-        }
-        premiumCheckbox.addEventListener('change', updatePremiumFields);
-        updatePremiumFields();
+        document.addEventListener("DOMContentLoaded", function () {
+
+            const premiumCheckbox =
+                document.getElementById("PremiumCacheDrop");
+
+            const premiumFields =
+                document.getElementById("premiumFields");
+
+            function updatePremiumFields() {
+                if (premiumCheckbox && premiumFields) {
+                    premiumFields.hidden = !premiumCheckbox.checked;
+                }
+            }
+
+            if (premiumCheckbox) {
+                premiumCheckbox.addEventListener(
+                    "change",
+                    updatePremiumFields);
+
+                updatePremiumFields();
+            }
+        });
     </script>
 }
+

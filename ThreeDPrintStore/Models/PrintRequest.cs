@@ -43,6 +43,7 @@ namespace ThreeDPrintStore.Models
 		[MaxLength(100)] public string? SocialHandle { get; set; }
 		[MaxLength(500)] public string? SponsorMessage { get; set; }
 		public bool FilePermissionConfirmed { get; set; }
+		public bool IHavePrintPermission { get; set; }
 		public DateTime? FilePermissionConfirmedAtUtc { get; set; }
 	}
 }

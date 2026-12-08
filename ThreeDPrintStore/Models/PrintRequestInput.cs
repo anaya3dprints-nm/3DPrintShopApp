@@ -29,10 +29,13 @@ public class PrintRequestInput : IValidatableObject
 
     public bool FilePermissionConfirmed { get; set; }
 
-    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+   public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+{
+    if (ModelFile?.Length > 0 && !FilePermissionConfirmed)
     {
-        if (!FilePermissionConfirmed)
-            yield return new ValidationResult("You must confirm that you have permission to print this file.",
-                new[] { nameof(FilePermissionConfirmed) });
+        yield return new ValidationResult(
+            "You must confirm that you have permission have this file is printed.",
+            new[] { nameof(FilePermissionConfirmed) });
     }
+}
 }

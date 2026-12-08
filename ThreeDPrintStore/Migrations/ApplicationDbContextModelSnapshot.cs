@@ -267,6 +267,9 @@ namespace ThreeDPrintStore.Migrations
                     b.Property<DateTime?>("FilePermissionConfirmedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IHavePrintPermission")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("MaterialType")
                         .IsRequired()
                         .HasColumnType("TEXT");
