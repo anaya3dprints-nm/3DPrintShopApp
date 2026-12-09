@@ -16,7 +16,7 @@ public sealed class PrintRequestSubmission
 
     public async Task<PrintRequest> SaveAsync(PrintRequestInput input, CancellationToken cancellationToken)
     {
-        if (!input.FilePermissionConfirmed)
+        if (input.ModelFile is { Length: > 0 } && !input.FilePermissionConfirmed)
             throw new InvalidDataException("You must confirm that you have permission to print this file.");
         string? model = null;
         string? image = null;
@@ -40,8 +40,8 @@ public sealed class PrintRequestSubmission
                 SponsorName = input.PremiumCacheDrop ? input.SponsorName?.Trim() : null,
                 SocialHandle = input.PremiumCacheDrop ? input.SocialHandle?.Trim() : null,
                 SponsorMessage = input.PremiumCacheDrop ? input.SponsorMessage?.Trim() : null,
-                FilePermissionConfirmed = true,
-                FilePermissionConfirmedAtUtc = submittedAt,
+                FilePermissionConfirmed = input.FilePermissionConfirmed,
+                FilePermissionConfirmedAtUtc = input.FilePermissionConfirmed ? submittedAt : null,
                 Status = QuoteStatus.PendingReview,
                 SubmittedAt = submittedAt
             };
