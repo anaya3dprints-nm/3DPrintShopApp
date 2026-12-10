@@ -87,8 +87,9 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddDbContext<ThreeDPrintStore.Data.ApplicationDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+builder.Services.AddHttpClient<IEmailService, ResendEmailService>();
 
-builder.Services.AddScoped<IEmailService, MailKitEmailService>();
+//builder.Services.AddScoped<IEmailService, MailKitEmailService>();
 builder.Services.AddScoped<OrderNotificationService>();
 builder.Services.AddScoped<IQuoteService, ThreeDPrintStore.Services.QuoteService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
