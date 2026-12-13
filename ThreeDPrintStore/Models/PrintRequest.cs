@@ -28,6 +28,10 @@ namespace ThreeDPrintStore.Models
 		public string MaterialType { get; set; } = "PLA";
 		
 		public int RequestedColorsCount { get; set; } = 1;
+
+		public decimal? DimensionX { get; set; }
+		public decimal? DimensionY { get; set; }
+		public decimal? DimensionZ { get; set; }
 		
 		public DateTime SubmittedAt { get; set; } = DateTime.UtcNow;
 		

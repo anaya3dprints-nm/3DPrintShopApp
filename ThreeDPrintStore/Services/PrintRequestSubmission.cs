@@ -17,7 +17,7 @@ public sealed class PrintRequestSubmission
     public async Task<PrintRequest> SaveAsync(PrintRequestInput input, CancellationToken cancellationToken)
     {
         if (input.ModelFile is { Length: > 0 } && !input.FilePermissionConfirmed)
-            throw new InvalidDataException("You must confirm that you have permission to print this file.");
+            throw new InvalidDataException("You must confirm that I have permission to print this file.");
         string? model = null;
         string? image = null;
         try
@@ -33,6 +33,9 @@ public sealed class PrintRequestSubmission
                 CustomerEmail = input.CustomerEmail.Trim(),
                 ProjectDescription = input.ProjectDescription.Trim(),
                 RequestedColorsCount = input.RequestedColorsCount,
+                DimensionX = input.DimensionX,
+                DimensionY = input.DimensionY,
+                DimensionZ = input.DimensionZ,
                 MaterialType = "PLA",
                 FilePath = model,
                 ReferenceImagePath = image,
@@ -57,3 +60,4 @@ public sealed class PrintRequestSubmission
         }
     }
 }
+

@@ -28,6 +28,16 @@
             <strong>Colors:</strong>
             @Model.RequestedColorsCount
         </p>
+
+        <p>
+            <strong>Print Dimensions:</strong>
+        </p>
+        <ul style="margin-left: 20px;">
+            <li>Length (X): @Model.DimensionX mm</li>
+            <li>Width (Y): @Model.DimensionY mm</li>
+            <li>Height (Z): @Model.DimensionZ mm</li>
+        </ul>
+
         <p><strong>Permission to print:</strong>
             @(Model.FilePermissionConfirmed && Model.FilePermissionConfirmedAtUtc.HasValue
                 ? $"Confirmed ({Model.FilePermissionConfirmedAtUtc.Value:yyyy-MM-dd HH:mm:ss} UTC)"

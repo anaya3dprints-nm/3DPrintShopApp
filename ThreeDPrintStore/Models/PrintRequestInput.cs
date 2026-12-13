@@ -15,6 +15,16 @@ public class PrintRequestInput : IValidatableObject
 
     [Range(1, 4)]
     public int RequestedColorsCount { get; set; } = 1;
+    
+    [Required, Range(0.1, 256, ErrorMessage = "Length cannot exceed 256mm")]
+    public decimal? DimensionX { get; set; }
+
+    [Required, Range(0.1, 256, ErrorMessage = "Width cannot exceed 256mm")]
+    public decimal? DimensionY { get; set; }
+
+    [Required, Range(0.1, 256, ErrorMessage = "Height cannot exceed 256mm")]
+    public decimal? DimensionZ { get; set; }
+    
     public bool PremiumCacheDrop { get; set; }
     [StringLength(100)]
     public string? SponsorName { get; set; }

@@ -6,9 +6,9 @@ namespace ThreeDPrintStore.Services;
 
 public sealed class PrivateUploadStore
 {
-    public const long ModelLimit = 25 * 1024 * 1024;
-    public const long ImageLimit = 5 * 1024 * 1024;
-    public const long RequestLimit = 31 * 1024 * 1024;
+    public const long ModelLimit = 100 * 1024 * 1024;
+    public const long ImageLimit = 10 * 1024 * 1024;
+    public const long RequestLimit = 110 * 1024 * 1024;
     private readonly string _privateRoot;
     private readonly string _legacyRoot;
 
@@ -31,7 +31,7 @@ public sealed class PrivateUploadStore
         var allowed = image ? new[] { ".jpg", ".jpeg", ".png", ".webp" } : new[] { ".stl", ".obj", ".3mf" };
         var limit = image ? ImageLimit : ModelLimit;
         if (!allowed.Contains(extension) || file.Length <= 0 || file.Length > limit)
-            throw new InvalidDataException(image ? "Use a JPG, PNG or WebP image up to 5 MB." : "Use an STL, OBJ or 3MF model up to 25 MB.");
+            throw new InvalidDataException(image ? "Use a JPG, PNG or WebP image up to 10 MB." : "Use an STL, OBJ or 3MF model up to 25 MB.");
 
         Directory.CreateDirectory(_privateRoot);
         var name = Guid.NewGuid().ToString("N") + extension;

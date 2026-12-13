@@ -29,9 +29,63 @@
                     <input asp-for="CustomerEmail" class="form-control" />
                     <span asp-validation-for="CustomerEmail" class="text-danger"></span>
                 </div>
-                <div class="alert alert-info">
-                <strong>Size:</strong> 3D model cannot exceed 256mm in any dimension.
+
+                <div class="card mb-3 p-3 border-warning">
+                    <strong>Print Dimensions (Required)</strong>
+                    <small class="text-muted d-block mb-2">Enter the desired dimensions for your 3D print in millimeters. Maximum limit is 256mm in any dimension.</small>
+                    
+                    <div id="dimensionAlert" class="alert alert-danger" style="display: none; margin-top: 10px;">
+                        <strong>Alert!</strong> <span id="dimensionAlertText"></span>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-4">
+                            <div class="mb-2">
+                                <label asp-for="DimensionX" class="form-label">Length (X) in mm</label>
+                                <input asp-for="DimensionX" 
+                                       type="number" 
+                                       step="0.1" 
+                                       min="0.1" 
+                                       max="256"
+                                       class="form-control" 
+                                       placeholder="e.g., 100"
+                                       required />
+                                <span asp-validation-for="DimensionX" class="text-danger"></span>
+                            </div>
+                        </div>
+
+                        <div class="col-md-4">
+                            <div class="mb-2">
+                                <label asp-for="DimensionY" class="form-label">Width (Y) in mm</label>
+                                <input asp-for="DimensionY" 
+                                       type="number" 
+                                       step="0.1" 
+                                       min="0.1" 
+                                       max="256"
+                                       class="form-control" 
+                                       placeholder="e.g., 100"
+                                       required />
+                                <span asp-validation-for="DimensionY" class="text-danger"></span>
+                            </div>
+                        </div>
+
+                        <div class="col-md-4">
+                            <div class="mb-2">
+                                <label asp-for="DimensionZ" class="form-label">Height (Z) in mm</label>
+                                <input asp-for="DimensionZ" 
+                                       type="number" 
+                                       step="0.1" 
+                                       min="0.1" 
+                                       max="256"
+                                       class="form-control" 
+                                       placeholder="e.g., 100"
+                                       required />
+                                <span asp-validation-for="DimensionZ" class="text-danger"></span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
+
                 <div class="mb-3">
                     <label asp-for="ProjectDescription" class="form-label">
                         Describe Your Project, also inlcude list of colors.
@@ -208,6 +262,43 @@
 
                 updatePremiumFields();
             }
+
+            // Dimension validation
+            const dimensionX = document.getElementById("DimensionX");
+            const dimensionY = document.getElementById("DimensionY");
+            const dimensionZ = document.getElementById("DimensionZ");
+            const dimensionAlert = document.getElementById("dimensionAlert");
+            const dimensionAlertText = document.getElementById("dimensionAlertText");
+            const maxDimension = 256;
+
+            function validateDimensions() {
+                const x = parseFloat(dimensionX?.value) || null;
+                const y = parseFloat(dimensionY?.value) || null;
+                const z = parseFloat(dimensionZ?.value) || null;
+
+                let exceedsDimensions = [];
+
+                if (x !== null && x > maxDimension) {
+                    exceedsDimensions.push(`Length (X) exceeds ${maxDimension}mm`);
+                }
+                if (y !== null && y > maxDimension) {
+                    exceedsDimensions.push(`Width (Y) exceeds ${maxDimension}mm`);
+                }
+                if (z !== null && z > maxDimension) {
+                    exceedsDimensions.push(`Height (Z) exceeds ${maxDimension}mm`);
+                }
+
+                if (exceedsDimensions.length > 0) {
+                    dimensionAlertText.textContent = exceedsDimensions.join(", ") + ".";
+                    dimensionAlert.style.display = "block";
+                } else {
+                    dimensionAlert.style.display = "none";
+                }
+            }
+
+            if (dimensionX) dimensionX.addEventListener("change", validateDimensions);
+            if (dimensionY) dimensionY.addEventListener("change", validateDimensions);
+            if (dimensionZ) dimensionZ.addEventListener("change", validateDimensions);
         });
     </script>
 }

@@ -302,6 +302,7 @@ public class QuoteController : Controller
         return StatusCode(StatusCodes.Status503ServiceUnavailable, "Payment is temporarily unavailable. Please try again shortly or contact the store.");
     }
 
+
     [HttpGet] public IActionResult PaymentSuccess() => View();
     [HttpGet] public IActionResult PaymentCancelled() => View();
     [HttpGet] public IActionResult QuoteAlreadyPaid() => View();

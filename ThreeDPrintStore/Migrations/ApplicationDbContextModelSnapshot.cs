@@ -258,6 +258,15 @@ namespace ThreeDPrintStore.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<decimal?>("DimensionX")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("DimensionY")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal?>("DimensionZ")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("FilePath")
                         .HasColumnType("TEXT");
 
