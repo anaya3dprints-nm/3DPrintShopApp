@@ -55,12 +55,23 @@ public class CartController : Controller
     [HttpGet]
     public IActionResult Index()
     {
+        // TEMPORARY: Redirect to Home for quote-request-only mode
+        return RedirectToAction("Home", "Home");
+        
+        // PRESERVED ORIGINAL CODE (restore by uncommenting and removing redirect above)
+        /*
         return View(ReadCart());
+        */
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public IActionResult AddAjax(int productId)
     {
+        // TEMPORARY: Redirect to Home for quote-request-only mode
+        return RedirectToAction("Home", "Home");
+        
+        // PRESERVED ORIGINAL CODE (restore by uncommenting and removing redirect above)
+        /*
         var product = ProductCatalog.Find(productId);
         if (product == null) return BadRequest("Unknown product.");
 
@@ -77,11 +88,17 @@ public class CartController : Controller
 
         SaveCart(cart);
         return Json(new { success = true, cartCount = cart.Sum(i => i.Quantity) });
+        */
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public IActionResult Update(int productId, int quantity)
     {
+        // TEMPORARY: Redirect to Home for quote-request-only mode
+        return RedirectToAction("Home", "Home");
+        
+        // PRESERVED ORIGINAL CODE (restore by uncommenting and removing redirect above)
+        /*
         var product = ProductCatalog.Find(productId);
         if (product == null || quantity < 0 || quantity > product.MaxQuantity)
             return BadRequest("Invalid quantity.");
@@ -97,11 +114,17 @@ public class CartController : Controller
 
         SaveCart(cart);
         return RedirectToAction(nameof(Index));
+        */
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Checkout(bool includeCacheDrop, string? sponsorName, string? socialHandle, string? sponsorMessage)
     {
+        // TEMPORARY: Redirect to Home for quote-request-only mode
+        return RedirectToAction("Home", "Home");
+        
+        // PRESERVED ORIGINAL CODE (restore by uncommenting and removing redirect above)
+        /*
         if (includeCacheDrop && ((sponsorName?.Length ?? 0) > 100 || (socialHandle?.Length ?? 0) > 100 || (sponsorMessage?.Length ?? 0) > 500))
             return BadRequest("Premium Cache Drop details are too long.");
 
@@ -188,14 +211,29 @@ public class CartController : Controller
             _logger.LogError(ex, "Unable to start Stripe checkout.");
             return StatusCode(503, "Checkout is temporarily unavailable. Please try again.");
         }
+        */
     }
 
     [HttpGet]
-    public IActionResult Cancel() => RedirectToAction(nameof(Index));
+    public IActionResult Cancel()
+    {
+        // TEMPORARY: Redirect to Home for quote-request-only mode
+        return RedirectToAction("Home", "Home");
+        
+        // PRESERVED ORIGINAL CODE (restore by uncommenting and removing redirect above)
+        /*
+        return RedirectToAction(nameof(Index));
+        */
+    }
 
     [HttpGet]
     public async Task<IActionResult> Success(string? session_id)
     {
+        // TEMPORARY: Redirect to Home for quote-request-only mode
+        return RedirectToAction("Home", "Home");
+        
+        // PRESERVED ORIGINAL CODE (restore by uncommenting and removing redirect above)
+        /*
         var model = new CheckoutConfirmationViewModel();
         if (string.IsNullOrWhiteSpace(session_id)) return View(model);
 
@@ -230,6 +268,7 @@ public class CartController : Controller
         }
 
         return View(model);
+        */
     }
 
     private static SessionLineItemOptions CreateLineItem(string name, long cents, int quantity) => new()

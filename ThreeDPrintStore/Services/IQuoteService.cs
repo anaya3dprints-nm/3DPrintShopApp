@@ -14,6 +14,6 @@ namespace ThreeDPrintStore.Services
 	
 	public interface IQuoteService
 	{
-		PrintQuote CalculateAndSaveQuote(QuoteCalculationInput input);
+		Task<PrintQuote> CalculateAndSaveQuote(QuoteCalculationInput input);
 	}
 }

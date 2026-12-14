@@ -14,9 +14,9 @@ namespace ThreeDPrintStore.Services //declares the namespace where this service 
 			_db = db;
 		}
 		
-		public PrintQuote CalculateAndSaveQuote(QuoteCalculationInput input)
+   	public async Task<PrintQuote> CalculateAndSaveQuote(QuoteCalculationInput input)
 		{
-			var request = _db.PrintRequests.Find(input.PrintRequestId)
+   		var request = await _db.PrintRequests.FindAsync(input.PrintRequestId)
 				?? throw new InvalidOperationException($"Print request {input.PrintRequestId} not found.");
 				
 			//formula calculation
@@ -48,7 +48,7 @@ namespace ThreeDPrintStore.Services //declares the namespace where this service 
 			request.Status = QuoteStatus.QuoteSent;
 			
 			_db.PrintQuotes.Add(quote);
-			_db.SaveChanges();
+   		await _db.SaveChangesAsync();
 			
 			return quote;
 			

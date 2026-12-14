@@ -15,7 +15,11 @@ namespace ThreeDPrintStore.Controllers
         //readonly means it can only be set once - in the constructor
         //You'll use _context to talk to the database (Products, ect.)
         private readonly ApplicationDbContext _context; 
-        private readonly IWebHostEnvironment _env; //variable to hold the web host environment, which provides information about the web server and the application's root path.    
+        private readonly IWebHostEnvironment _env; //variable to hold the web host environment, which provides information about the web server and the application's root path.
+        
+        // Cache for national holidays - expires at midnight daily
+        private List<NationalDay>? _cachedNationalDays;
+        private DateTime _nationalDaysCacheDate = DateTime.MinValue;
 
         //ASP.NET Core's dependency injection system automatically provides a StoreDbCOntext when the controller is created.
         //This allows the controller to interact with the database without needing to manually create an instance of StoreDbContext.
@@ -41,13 +45,20 @@ namespace ThreeDPrintStore.Controllers
         //activeInventory - variable that stores all the products.
         //return View("Index", activeInventory) - sends the data to your Index.cshtml view.
         //SO the Index page is my catalog, and it displays the list of products coming from the database.
+        
+        // TEMPORARY: Redirect to Home for quote-request-only mode
         public async Task<IActionResult> Catalog()
         {
+            return RedirectToAction(nameof(Home));
+            
+            // PRESERVED ORIGINAL CODE (restore by uncommenting and removing redirect above)
+            /*
             var inventory = await _context.ProductInventories.ToListAsync();
 
             ViewBag.Inventory = inventory;
 
             return View();
+            */
         }
 
         public IActionResult Privacy() => View();
@@ -56,9 +67,13 @@ namespace ThreeDPrintStore.Controllers
         public IActionResult Terms() => View();
         public IActionResult Cookies() => View();
 
-        //load national holiday JSON file
+        //load national holiday JSON file with caching
         public List<NationalDay> GetNationalDays()
         {
+            // Return cached data if still valid (same calendar day)
+            if (_cachedNationalDays != null && _nationalDaysCacheDate == DateTime.Today)
+                return _cachedNationalDays;
+            
             var path = Path.Combine(_env.WebRootPath, "data", "nationalDays.json");
             var json = System.IO.File.ReadAllText(path);
 
@@ -67,7 +82,9 @@ namespace ThreeDPrintStore.Controllers
                 PropertyNameCaseInsensitive = true //ignore case when matching JSON property names to C# property names
             };
             
-            return JsonSerializer.Deserialize<List<NationalDay>>(json, options) ?? new List<NationalDay>(); //prevent null returns by using null-coalescing operator (??) to return an empty list if the deserialization result is null.
+            _cachedNationalDays = JsonSerializer.Deserialize<List<NationalDay>>(json, options) ?? new List<NationalDay>();
+            _nationalDaysCacheDate = DateTime.Today;
+            return _cachedNationalDays;
         }
 
         //filter next 7 days of national holidays

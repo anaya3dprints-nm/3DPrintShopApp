@@ -15,6 +15,9 @@ if (args.Length == 1 && args[0] == "--generate-admin-password-hash")
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Keep default Kestrel configuration from launchSettings.json
+// Codespaces will handle the port forwarding/tunneling automatically
+
 var persistentDataDirectory = builder.Configuration["Store:DataDirectory"];
 if (string.IsNullOrWhiteSpace(persistentDataDirectory) &&
     !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEBSITE_INSTANCE_ID")) &&

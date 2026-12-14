@@ -21,8 +21,8 @@ public class InventoryService : IInventoryService
 
     public async Task InitializeInventoryAsync(int productId, int initialQuantity)
     {
-        var existing = await _db.ProductInventories.FirstOrDefaultAsync(p => p.ProductId == productId);
-        if (existing != null) return;
+        var exists = await _db.ProductInventories.AsNoTracking().AnyAsync(p => p.ProductId == productId);
+        if (exists) return;
 
         _db.ProductInventories.Add(new ProductInventory
         {
@@ -32,31 +32,30 @@ public class InventoryService : IInventoryService
             LastUpdatedUtc = DateTime.UtcNow
         });
         await _db.SaveChangesAsync();
-        _logger.LogInformation("Initialized inventory for product {ProductId} with {Quantity} units.", productId, initialQuantity);
+        _logger.LogDebug("Initialized inventory for product {ProductId} with {Quantity} units.", productId, initialQuantity);
     }
 
     public async Task<ProductInventory?> GetInventoryAsync(int productId) =>
-        await _db.ProductInventories.FirstOrDefaultAsync(p => p.ProductId == productId);
+        await _db.ProductInventories.AsNoTracking().FirstOrDefaultAsync(p => p.ProductId == productId);
 
     public async Task EnsureAllProductsInitializedAsync()
     {
         var products = ProductCatalog.Products;
-        foreach (var product in products)
+        var existingIds = await _db.ProductInventories.AsNoTracking().Select(p => p.ProductId).ToHashSetAsync();
+        
+        var toAdd = products.Where(p => !existingIds.Contains(p.Id)).Select(product => new ProductInventory
         {
-            var inventory = await _db.ProductInventories.FirstOrDefaultAsync(p => p.ProductId == product.Id);
-            if (inventory == null)
-            {
-                _db.ProductInventories.Add(new ProductInventory
-                {
-                    ProductId = product.Id,
-                    QuantityAvailable = product.MaxQuantity * 10,
-                    QuantitySold = 0,
-                    LastUpdatedUtc = DateTime.UtcNow
-                });
-                _logger.LogInformation("Initialized inventory for product {ProductId} ({Name}) with {Quantity} units.", 
-                    product.Id, product.Name, product.MaxQuantity * 10);
-            }
+            ProductId = product.Id,
+            QuantityAvailable = product.MaxQuantity * 10,
+            QuantitySold = 0,
+            LastUpdatedUtc = DateTime.UtcNow
+        }).ToList();
+        
+        if (toAdd.Count > 0)
+        {
+            _db.ProductInventories.AddRange(toAdd);
+            await _db.SaveChangesAsync();
+            _logger.LogInformation("Initialized inventory for {Count} products.", toAdd.Count);
         }
-        await _db.SaveChangesAsync();
     }
 }

@@ -40,17 +40,27 @@ public class OrderController : Controller
         var rows = await ordered.Skip((page - 1) * pageSize).Take(pageSize)
             .Include(o => o.Items).Include(o => o.Notifications).ToListAsync();
 
+        // Single grouped query instead of 7 separate database calls
+        var stats = await _db.Orders.GroupBy(_ => 1).Select(g => new
+        {
+            TotalOrders = g.Count(),
+            RevenueCents = g
+                .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.Processing ||
+                            o.Status == OrderStatus.Shipped || o.Status == OrderStatus.Completed)
+                .Sum(o => (long?)o.TotalCents) ?? 0,
+            PendingOrders = g.Count(o => o.Status == OrderStatus.PendingPayment),
+            ProcessingOrders = g.Count(o => o.Status == OrderStatus.Processing),
+            ShippedOrders = g.Count(o => o.Status == OrderStatus.Shipped)
+        }).FirstOrDefaultAsync() ?? new { TotalOrders = 0, RevenueCents = 0L, PendingOrders = 0, ProcessingOrders = 0, ShippedOrders = 0 };
+
         var model = new OrderDashboardViewModel
         {
             Orders = rows,
-            TotalOrders = await _db.Orders.CountAsync(),
-            RevenueCents = await _db.Orders
-                .Where(o => o.Status == OrderStatus.Paid || o.Status == OrderStatus.Processing ||
-                            o.Status == OrderStatus.Shipped || o.Status == OrderStatus.Completed)
-                .SumAsync(o => (long?)o.TotalCents) ?? 0,
-            PendingOrders = await _db.Orders.CountAsync(o => o.Status == OrderStatus.PendingPayment),
-            ProcessingOrders = await _db.Orders.CountAsync(o => o.Status == OrderStatus.Processing),
-            ShippedOrders = await _db.Orders.CountAsync(o => o.Status == OrderStatus.Shipped),
+            TotalOrders = stats.TotalOrders,
+            RevenueCents = stats.RevenueCents,
+            PendingOrders = stats.PendingOrders,
+            ProcessingOrders = stats.ProcessingOrders,
+            ShippedOrders = stats.ShippedOrders,
             OrderNumber = orderNumber,
             CustomerEmail = customerEmail,
             Status = status,

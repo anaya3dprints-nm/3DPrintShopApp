@@ -12,11 +12,25 @@ public class TrackController : Controller
     public TrackController(ApplicationDbContext db) => _db = db;
 
     [HttpGet]
-    public IActionResult Index() => View(new TrackViewModel());
+    public IActionResult Index()
+    {
+        // TEMPORARY: Redirect to Home for quote-request-only mode
+        return RedirectToAction("Home", "Home");
+        
+        // PRESERVED ORIGINAL CODE (restore by uncommenting and removing redirect above)
+        /*
+        return View(new TrackViewModel());
+        */
+    }
 
     [HttpPost, ValidateAntiForgeryToken, EnableRateLimiting("OrderLookup")]
     public async Task<IActionResult> Index(int orderId, string? email)
     {
+        // TEMPORARY: Redirect to Home for quote-request-only mode
+        return RedirectToAction("Home", "Home");
+        
+        // PRESERVED ORIGINAL CODE (restore by uncommenting and removing redirect above)
+        /*
         var model = new TrackViewModel { Searched = true };
         email = email?.Trim();
         if (!string.IsNullOrEmpty(email))
@@ -27,6 +41,7 @@ public class TrackController : Controller
                     o.CustomerEmail.ToLower() == email.ToLower());
         }
         return View(model);
+        */
     }
 }
 

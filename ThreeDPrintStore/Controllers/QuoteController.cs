@@ -28,7 +28,7 @@ public class QuoteController : Controller
 
     [Authorize(Policy = "Admin")]
     public async Task<IActionResult> AdminRequests() =>
-        View(await _db.PrintRequests.OrderByDescending(r => r.SubmittedAt).ToListAsync());
+        View(await _db.PrintRequests.Include(r => r.Quote).AsNoTracking().OrderByDescending(r => r.SubmittedAt).ToListAsync());
 
     [HttpGet]
     public IActionResult RequestForm() => View(new PrintRequestInput());
