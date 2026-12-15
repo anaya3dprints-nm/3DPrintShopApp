@@ -14,8 +14,15 @@ public class OrderNotificationWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Allow the application to fully initialize before starting the worker
-        await Task.Delay(TimeSpan.FromMilliseconds(500), stoppingToken);
+            // Allow the application to fully initialize before starting the worker
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(500), stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            return;
+        }
 
         while (!stoppingToken.IsCancellationRequested)
         {

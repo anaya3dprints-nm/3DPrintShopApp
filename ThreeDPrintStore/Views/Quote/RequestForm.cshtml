@@ -119,11 +119,15 @@
     <label asp-for="ModelFile" class="form-label">
         Upload STL, 3MF, or OBJ File (Optional)
     </label>
-
+<div class="input-group">
     <input asp-for="ModelFile"
            type="file"
            class="form-control"
            accept=".stl,.3mf,.obj" />
+    <button type="button" class="btn btn-outline-secondary" id="clearModelBtn" title="Remove selected file" aria-label="Remove selected file" hidden>
+            &times;
+        </button>
+    </div>
 
     <small class="text-muted">
         Maximum model size: 25 MB.
@@ -132,7 +136,7 @@
     <span asp-validation-for="ModelFile" class="text-danger"></span>
 </div>
 
-<div id="permissionSection" class="mt-3">
+<div id="permissionSection" class="mt-3" hidden>
     <div class="form-check">
         <input asp-for="FilePermissionConfirmed"
                type="checkbox"
@@ -140,7 +144,8 @@
 
         <label asp-for="FilePermissionConfirmed"
                class="form-check-label">
-            I confirm that I created this 3D model or have permission from the creator to have it printed.
+            I confirm that I created this 3D model or have permission from the creator to have it printed, and I have
+            read and agree to the <a asp-controller="Home" asp-action="Terms" target="_blank" rel="noopener noreferrer" class="text-decoration-underline">Terms &amp; Conditions</a>.
         </label>
     </div>
 
@@ -262,6 +267,44 @@
 
                 updatePremiumFields();
             }
+
+                    // 3D Model permission & terms toggle
+        const modelInput = document.querySelector('input[type="file"][accept*=".stl"]');
+        const permissionSection = document.getElementById("permissionSection");
+        const permissionCheckbox = document.getElementById("FilePermissionConfirmed");
+        const clearModelBtn = document.getElementById("clearModelBtn");
+
+
+        function updatePermissionSection() {
+            if (!modelInput || !permissionSection || !permissionCheckbox) return;
+
+            const hasModel = modelInput.files && modelInput.files.length > 0;
+            permissionSection.hidden = !hasModel;
+            permissionCheckbox.required = hasModel;
+
+            if (!hasModel) {
+                permissionCheckbox.checked = false;
+            }
+
+            if (clearModelBtn) {
+            clearModelBtn.hidden = !hasModel;
+            }
+
+            if (clearModelBtn && modelInput) {
+            clearModelBtn.addEventListener("click", function () {
+                modelInput.value = "";
+                updatePermissionSection();
+            });
+}
+
+
+        }
+
+        if (modelInput) {
+            modelInput.addEventListener("change", updatePermissionSection);
+            updatePermissionSection();
+        }
+
 
             // Dimension validation
             const dimensionX = document.getElementById("DimensionX");

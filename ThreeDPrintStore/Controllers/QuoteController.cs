@@ -38,6 +38,15 @@ public class QuoteController : Controller
     [RequestSizeLimit(PrivateUploadStore.RequestLimit)]
     public async Task<IActionResult> RequestForm(PrintRequestInput input, CancellationToken cancellationToken)
     {
+        bool hasModelFile = input.ModelFile != null && input.ModelFile.Length > 0;
+
+        if (hasModelFile && !input.FilePermissionConfirmed)
+        {
+            ModelState.AddModelError(
+                nameof(input.FilePermissionConfirmed),
+                "You must read the Terms and confirm and agree before I print your 3d model."
+            );
+        }
         if (!ModelState.IsValid) return View(input);
         PrintRequest request;
         try
