@@ -1,0 +1,76 @@
+@model Order
+
+<h1>
+    Order #@Model.Id
+</h1>
+
+<hr />
+
+<h4>Status</h4>
+
+<p>
+    @Model.Status
+</p>
+
+<hr />
+
+<h4>Items</h4>
+
+<ul>
+
+@foreach (var item in Model.Items)
+{
+    <li>
+        @item.Name x @item.Quantity
+    </li>
+}
+
+</ul>
+
+<hr />
+
+<h4>Shipping</h4>
+
+<form asp-action="MarkShipped"
+      method="post">
+
+    <input type="hidden"
+           name="id"
+           value="@Model.Id" />
+
+    <div class="mb-3">
+
+        <label class="form-label">
+            Carrier
+        </label>
+
+        <select name="carrier"
+                class="form-select">
+
+            <option>USPS</option>
+            <option>UPS</option>
+            <option>FedEx</option>
+
+        </select>
+
+    </div>
+
+    <div class="mb-3">
+
+        <label class="form-label">
+            Tracking Number
+        </label>
+
+        <input class="form-control"
+               name="trackingNumber" />
+
+    </div>
+
+    <button type="submit"
+            class="btn btn-success">
+
+        Mark Shipped
+
+    </button>
+
+</form>
