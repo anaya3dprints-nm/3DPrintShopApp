@@ -28,10 +28,10 @@ public sealed class PrivateUploadStore
     public async Task<string> SaveAsync(IFormFile file, bool image, CancellationToken cancellationToken)
     {
         var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
-        var allowed = image ? new[] { ".jpg", ".jpeg", ".png", ".webp" } : new[] { ".stl", ".obj", ".3mf" };
+        var allowed = image ? new[] { ".jpg", ".jpeg", ".png", ".webp" } : new[] { ".stl", ".obj", ".3mf", ".step", ".stp" };
         var limit = image ? ImageLimit : ModelLimit;
         if (!allowed.Contains(extension) || file.Length <= 0 || file.Length > limit)
-            throw new InvalidDataException(image ? "Use a JPG, PNG or WebP image up to 10 MB." : "Use an STL, OBJ or 3MF model up to 25 MB.");
+            throw new InvalidDataException(image ? "Use a JPG, PNG or WebP image up to 10 MB." : "Use an STL, OBJ, 3MF, STEP or STP model up to 100 MB.");
 
         Directory.CreateDirectory(_privateRoot);
         var name = Guid.NewGuid().ToString("N") + extension;
@@ -128,6 +128,8 @@ public sealed class PrivateUploadStore
                 return text.TrimStart().StartsWith("solid ", StringComparison.OrdinalIgnoreCase)
                     && text.Contains("facet normal", StringComparison.OrdinalIgnoreCase)
                     && text.Contains("endsolid", StringComparison.OrdinalIgnoreCase);
+            if (extension is ".step" or ".stp")
+                return text.TrimStart().StartsWith("iso-10303-21", StringComparison.OrdinalIgnoreCase);
             var lines = text.Split('\n');
             return lines.Any(l => l.TrimStart().StartsWith("v ", StringComparison.Ordinal))
                 && lines.Any(l => l.TrimStart().StartsWith("f ", StringComparison.Ordinal));

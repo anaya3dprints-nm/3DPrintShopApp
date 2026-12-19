@@ -117,20 +117,20 @@
 
                 <div class="mb-3">
     <label asp-for="ModelFile" class="form-label">
-        Upload STL, 3MF, or OBJ File (Optional)
+        Upload 3D Model File (Optional)
     </label>
 <div class="input-group">
     <input asp-for="ModelFile"
            type="file"
            class="form-control"
-           accept=".stl,.3mf,.obj" />
+           accept=".stl,.obj,.3mf,.step,.stp" />
     <button type="button" class="btn btn-outline-secondary" id="clearModelBtn" title="Remove selected file" aria-label="Remove selected file" hidden>
             &times;
         </button>
     </div>
 
     <small class="text-muted">
-        Maximum model size: 25 MB.
+        Supported formats: STL, OBJ, 3MF, STEP, STP. Maximum model size: 100 MB.
     </small>
 
     <span asp-validation-for="ModelFile" class="text-danger"></span>
