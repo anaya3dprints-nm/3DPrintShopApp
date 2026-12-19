@@ -1,2 +1,8 @@
 **/bin/
 **/obj/
+
+# Never commit secrets
+appsettings.*.json
+appsettings.json
+*.secrets.json
+user-secrets.json

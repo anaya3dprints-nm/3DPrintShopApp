@@ -90,9 +90,13 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddDbContext<ThreeDPrintStore.Data.ApplicationDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-builder.Services.AddHttpClient<IEmailService, MailKitEmailService>();
-
-builder.Services.AddScoped<IEmailService, MailKitEmailService>();
+// Email service: Use Resend API instead of SMTP to avoid timeouts on Render
+builder.Services.AddHttpClient<IEmailService, ResendEmailService>()
+    .ConfigureHttpClient(client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(30);
+    });
+builder.Services.AddScoped<IEmailService, ResendEmailService>();
 builder.Services.AddScoped<OrderNotificationService>();
 builder.Services.AddScoped<IQuoteService, ThreeDPrintStore.Services.QuoteService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
