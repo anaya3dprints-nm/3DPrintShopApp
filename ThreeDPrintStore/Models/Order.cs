@@ -39,6 +39,7 @@ public class Order
     public int? PrintRequestId { get; set; }
     public PrintRequest? PrintRequest { get; set; }
     public DateTime? ShippedAtUtc { get; set; }
+    public DateTime? ShippedUtc { get; set; }
     public DateTime? DeliveredAtUtc { get; set; }
     public DateTime? CancelledAtUtc { get; set; }
     public List<OrderItem> Items { get; set; } = new();

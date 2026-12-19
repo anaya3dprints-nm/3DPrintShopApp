@@ -59,6 +59,9 @@ namespace ThreeDPrintStore.Migrations
                     b.Property<DateTime?>("ShippedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("ShippedUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ShippingAddress")
                         .HasMaxLength(1000)
                         .HasColumnType("TEXT");
